@@ -12,14 +12,27 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 
-interface ProductMock {
+interface Category {
   id: number;
   name: string;
+  subcategories: { id: number; name: string }[];
+}
+
+interface Product {
+  id: number;
+  name: string;
+  description: string;
+  brand: string;
   price: number;
-  originalPrice: number;
+  discountPrice: number | null;
   unit: string;
-  rating: number;
-  image: string;
+  availability: boolean;
+  status: string;
+  specifications: string | null;
+  images: { imageUrl: string }[];
+  inventory?: { stock: number };
+  seller?: { businessName: string; phoneNumber?: string; address?: string };
+  subcategory?: { name: string; category?: { name: string } };
 }
 
 const API_BASE_URL = 'http://localhost:5000/api';
@@ -28,7 +41,26 @@ export default function App() {
   const [token, setToken] = useState<string | null>(null);
   const [userProfile, setUserProfile] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<'home' | 'cart' | 'orders' | 'profile'>('home');
+  
+  // Navigation Screens
+  const [activeScreen, setActiveScreen] = useState<'list' | 'details'>('list');
+  const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
+  const [selectedProductDetails, setSelectedProductDetails] = useState<Product | null>(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
+
+  // Catalog state
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+
+  // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
+  const [selectedBrand, setSelectedBrand] = useState('');
+  const [showFilterPanel, setShowFilterPanel] = useState(false);
 
   // Authentication State
   const [isLogin, setIsLogin] = useState(true);
@@ -39,57 +71,73 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
-  const products: ProductMock[] = [
-    {
-      id: 1,
-      name: 'Pusa Ruby Hybrid Tomato Seeds',
-      price: 199,
-      originalPrice: 250,
-      unit: 'Packet (100g)',
-      rating: 5.0,
-      image: 'https://images.unsplash.com/photo-1592841200221-a6898f307baa?auto=format&fit=crop&q=80&w=200',
-    },
-    {
-      id: 2,
-      name: 'Premium Organic Vermicompost',
-      price: 399,
-      originalPrice: 499,
-      unit: 'Bag (25kg)',
-      rating: 4.8,
-      image: 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&q=80&w=200',
-    },
-    {
-      id: 3,
-      name: '2-in-1 Knapsack Sprayer',
-      price: 2850,
-      originalPrice: 3200,
-      unit: 'Unit',
-      rating: 4.5,
-      image: 'https://images.unsplash.com/photo-1599824434842-89cd4f052528?auto=format&fit=crop&q=80&w=200',
-    },
-  ];
+  // Fetch categories on mount
+  useEffect(() => {
+    fetchCategories();
+  }, []);
 
-  // Verify and fetch profile on load
-  const fetchProfile = async (authToken: string) => {
+  // Fetch products when query/filter/token state changes
+  useEffect(() => {
+    if (token && userProfile && activeScreen === 'list') {
+      fetchProducts();
+    }
+  }, [token, userProfile, searchQuery, selectedCatId, selectedBrand, activeScreen]);
+
+  // Fetch details when product selected
+  useEffect(() => {
+    if (selectedProductId) {
+      fetchProductDetails(selectedProductId);
+    }
+  }, [selectedProductId]);
+
+  const fetchCategories = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/me`, {
-        headers: {
-          'Authorization': `Bearer ${authToken}`,
-        },
-      });
-      if (response.status === 401) {
-        handleLogout();
-        return;
-      }
+      const response = await fetch(`${API_BASE_URL}/categories`);
       const json = await response.json();
       if (json.status === 'success') {
-        setUserProfile(json.data.user);
-      } else {
-        handleLogout();
+        setCategories(json.data.categories);
       }
     } catch (err) {
-      console.error('Failed to connect to backend server:', err);
-      setAuthError('Backend server is offline. Please run the backend service on port 5000.');
+      console.error('Categories fetch error:', err);
+    }
+  };
+
+  const fetchProducts = async () => {
+    setLoadingProducts(true);
+    setCatalogError(null);
+    try {
+      let url = `${API_BASE_URL}/products?`;
+      if (searchQuery) url += `q=${searchQuery}&`;
+      if (selectedCatId) url += `categoryId=${selectedCatId}&`;
+      if (selectedBrand) url += `brand=${selectedBrand}&`;
+      if (minPrice) url += `minPrice=${minPrice}&`;
+      if (maxPrice) url += `maxPrice=${maxPrice}&`;
+
+      const response = await fetch(url);
+      const json = await response.json();
+      if (json.status === 'success') {
+        setProducts(json.data.products);
+      }
+    } catch (err) {
+      console.error('Products fetch error:', err);
+      setCatalogError('Connection error: The REST server is offline.');
+    } finally {
+      setLoadingProducts(false);
+    }
+  };
+
+  const fetchProductDetails = async (id: number) => {
+    setLoadingDetails(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/products/${id}`);
+      const json = await response.json();
+      if (json.status === 'success') {
+        setSelectedProductDetails(json.data.product);
+      }
+    } catch (err) {
+      console.error('Product details fetch failed:', err);
+    } finally {
+      setLoadingDetails(false);
     }
   };
 
@@ -99,6 +147,9 @@ export default function App() {
     setAuthError(null);
     setEmail('');
     setPassword('');
+    setActiveScreen('list');
+    setSelectedProductId(null);
+    setSelectedProductDetails(null);
   };
 
   const handleAuthSubmit = async () => {
@@ -113,9 +164,7 @@ export default function App() {
 
       const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
 
@@ -142,17 +191,30 @@ export default function App() {
         setToken(json.data.token);
         setUserProfile(json.data.user);
       } else {
-        // Toggle to login form after successful registration
         setIsLogin(true);
         setPassword('');
         setAuthError('Registration successful! Please login with your new account.');
       }
     } catch (err) {
       console.error('Auth request failed:', err);
-      setAuthError('Backend connection error: The server is offline or unreachable. Ensure the backend server runs on port 5000.');
+      setAuthError('Backend connection error: The server is offline.');
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const handleProductSelect = (id: number) => {
+    setSelectedProductId(id);
+    setActiveScreen('details');
+  };
+
+  const clearFilters = () => {
+    setSelectedCatId(null);
+    setSelectedBrand('');
+    setMinPrice('');
+    setMaxPrice('');
+    setShowFilterPanel(false);
+    fetchProducts();
   };
 
   // 1. Render Unauthenticated Login/Register Mobile Screen
@@ -268,66 +330,191 @@ export default function App() {
       
       {activeTab === 'home' && (
         <View style={styles.container}>
-          {/* Header */}
-          <View style={styles.header}>
-            <View>
-              <Text style={styles.welcomeText}>Namaste,</Text>
-              <Text style={styles.farmerName}>{userProfile.farmerProfile?.name || 'Rajesh Kumar'} 🌾</Text>
-            </View>
-            <View style={styles.weatherBadge}>
-              <Text style={styles.weatherText}>Satara: 28°C ☀️</Text>
-            </View>
-          </View>
+          {activeScreen === 'list' ? (
+            // ==========================================
+            // SHOP CATALOG SCREEN (LIST VIEW)
+            // ==========================================
+            <View style={{ flex: 1 }}>
+              {/* Header */}
+              <View style={styles.header}>
+                <View>
+                  <Text style={styles.welcomeText}>Namaste,</Text>
+                  <Text style={styles.farmerName}>{userProfile.farmerProfile?.name || 'Rajesh Kumar'} 🌾</Text>
+                </View>
+                <View style={styles.weatherBadge}>
+                  <Text style={styles.weatherText}>Satara: 28°C ☀️</Text>
+                </View>
+              </View>
 
-          {/* Search bar */}
-          <View style={styles.searchContainer}>
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search seeds, fertilizers, tools..."
-              placeholderTextColor="#9ca3af"
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-            />
-          </View>
-
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-            {/* Quick Banner */}
-            <View style={styles.promoBanner}>
-              <Text style={styles.promoTitle}>Kisan Super Deals</Text>
-              <Text style={styles.promoSubtitle}>Get up to 20% off on Hybrid Vegetable Seeds</Text>
-            </View>
-
-            {/* Categories */}
-            <Text style={styles.sectionTitle}>Shop Categories</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesScroll}>
-              {['Seeds', 'Fertilizers', 'Pesticides', 'Tools', 'Irrigation'].map((cat, idx) => (
-                <TouchableOpacity key={idx} style={styles.categoryCard}>
-                  <Text style={styles.categoryText}>{cat}</Text>
+              {/* Search bar & Filter Trigger */}
+              <View style={styles.searchRow}>
+                <View style={styles.searchContainer}>
+                  <TextInput
+                    style={styles.searchInput}
+                    placeholder="Search seeds, fertilizers, pumps..."
+                    placeholderTextColor="#9ca3af"
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                  />
+                </View>
+                <TouchableOpacity style={styles.filterTrigger} onPress={() => setShowFilterPanel(!showFilterPanel)}>
+                  <Text style={styles.filterTriggerText}>⚙️ Filter</Text>
                 </TouchableOpacity>
-              ))}
-            </ScrollView>
+              </View>
 
-            {/* Featured Products */}
-            <Text style={styles.sectionTitle}>Recommended Inputs</Text>
-            <View style={styles.productGrid}>
-              {products.map((p) => (
-                <View key={p.id} style={styles.productCard}>
-                  <Image source={{ uri: p.image }} style={styles.productImage} />
-                  <View style={styles.productDetails}>
-                    <Text numberOfLines={1} style={styles.productName}>{p.name}</Text>
-                    <Text style={styles.productUnit}>{p.unit}</Text>
-                    <View style={styles.priceRow}>
-                      <Text style={styles.productPrice}>₹{p.price}</Text>
-                      <Text style={styles.originalPrice}>₹{p.originalPrice}</Text>
-                    </View>
-                    <TouchableOpacity style={styles.addButton}>
-                      <Text style={styles.addButtonText}>Add to Cart</Text>
+              {/* Filter Panel Drawer */}
+              {showFilterPanel && (
+                <View style={styles.filterPanel}>
+                  <Text style={styles.filterTitle}>Filter Options</Text>
+                  <View style={styles.priceFilterRow}>
+                    <TextInput style={styles.filterInput} placeholder="Min Price" placeholderTextColor="#6b7280" keyboardType="numeric" value={minPrice} onChangeText={setMinPrice} />
+                    <Text style={{ color: '#ffffff' }}>to</Text>
+                    <TextInput style={styles.filterInput} placeholder="Max Price" placeholderTextColor="#6b7280" keyboardType="numeric" value={maxPrice} onChangeText={setMaxPrice} />
+                  </View>
+                  <View style={styles.priceFilterRow}>
+                    <TextInput style={[styles.filterInput, { flex: 1 }]} placeholder="Filter Brand (e.g. IFFCO, Falcon)" placeholderTextColor="#6b7280" value={selectedBrand} onChangeText={setSelectedBrand} />
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+                    <TouchableOpacity style={[styles.submitBtn, { flex: 1, height: 36, marginTop: 0 }]} onPress={() => { setShowFilterPanel(false); fetchProducts(); }}>
+                      <Text style={styles.submitBtnText}>Apply</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[styles.submitBtn, { flex: 1, height: 36, marginTop: 0, backgroundColor: '#4b5563' }]} onPress={clearFilters}>
+                      <Text style={styles.submitBtnText}>Reset</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
-              ))}
+              )}
+
+              {catalogError && (
+                <View style={styles.errorBox}><Text style={styles.errorText}>{catalogError}</Text></View>
+              )}
+
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+                {/* Horizontal Categories Scroll */}
+                <Text style={styles.sectionTitle}>Shop Categories</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesScroll}>
+                  <TouchableOpacity 
+                    style={[styles.categoryCard, selectedCatId === null && { borderColor: '#52b788', backgroundColor: 'rgba(82, 183, 136, 0.15)' }]} 
+                    onPress={() => setSelectedCatId(null)}
+                  >
+                    <Text style={[styles.categoryText, selectedCatId === null && { color: '#ffffff' }]}>All Catalog</Text>
+                  </TouchableOpacity>
+                  {categories.map((cat) => (
+                    <TouchableOpacity 
+                      key={cat.id} 
+                      style={[styles.categoryCard, selectedCatId === cat.id && { borderColor: '#52b788', backgroundColor: 'rgba(82, 183, 136, 0.15)' }]} 
+                      onPress={() => setSelectedCatId(cat.id)}
+                    >
+                      <Text style={[styles.categoryText, selectedCatId === cat.id && { color: '#ffffff' }]}>{cat.name}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+
+                {/* Product listing grid */}
+                <Text style={styles.sectionTitle}>Available Products</Text>
+                {loadingProducts ? (
+                  <ActivityIndicator size="large" color="#52b788" style={{ marginTop: 20 }} />
+                ) : (
+                  <View style={styles.productGrid}>
+                    {products.map((p) => {
+                      const image = p.images?.[0]?.imageUrl || 'https://images.unsplash.com/photo-1592841200221-a6898f307baa';
+                      return (
+                        <TouchableOpacity key={p.id} style={styles.productCard} onPress={() => handleProductSelect(p.id)}>
+                          <Image source={{ uri: image }} style={styles.productImage} />
+                          <View style={styles.productDetails}>
+                            <Text numberOfLines={1} style={styles.productName}>{p.name}</Text>
+                            <Text style={styles.productUnit}>{p.unit}</Text>
+                            <View style={styles.priceRow}>
+                              {p.discountPrice ? (
+                                <>
+                                  <Text style={styles.productPrice}>₹{p.discountPrice}</Text>
+                                  <Text style={styles.originalPrice}>₹{p.price}</Text>
+                                </>
+                              ) : (
+                                <Text style={styles.productPrice}>₹{p.price}</Text>
+                              )}
+                            </View>
+                            <Text style={{ fontSize: 10, color: 'var(--primary-glare)', marginTop: 2 }}>{p.brand}</Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                    {products.length === 0 && (
+                      <Text style={{ color: '#9ca3af', textAlign: 'center', width: '100%', marginVertical: 30 }}>
+                        No agricultural inputs match your filters or search.
+                      </Text>
+                    )}
+                  </View>
+                )}
+              </ScrollView>
             </View>
-          </ScrollView>
+          ) : (
+            // ==========================================
+            // PRODUCT DETAILS DEDICATED SCREEN
+            // ==========================================
+            <View style={{ flex: 1 }}>
+              <TouchableOpacity style={styles.backButton} onPress={() => { setActiveScreen('list'); setSelectedProductId(null); setSelectedProductDetails(null); }}>
+                <Text style={styles.backButtonText}>&larr; Back to Shop</Text>
+              </TouchableOpacity>
+
+              {loadingDetails || !selectedProductDetails ? (
+                <ActivityIndicator size="large" color="#52b788" style={{ marginTop: 50 }} />
+              ) : (
+                <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.scrollContent, { paddingBottom: 100 }]}>
+                  <Image 
+                    source={{ uri: selectedProductDetails.images?.[0]?.imageUrl || 'https://images.unsplash.com/photo-1592841200221-a6898f307baa' }} 
+                    style={styles.detailImage} 
+                  />
+
+                  <View style={styles.detailContainer}>
+                    <Text style={styles.detailBrand}>{selectedProductDetails.brand}</Text>
+                    <Text style={styles.detailName}>{selectedProductDetails.name}</Text>
+                    <Text style={styles.detailUnit}>Sold in: {selectedProductDetails.unit}</Text>
+
+                    <View style={styles.detailPriceRow}>
+                      {selectedProductDetails.discountPrice ? (
+                        <>
+                          <Text style={styles.detailPrice}>₹{selectedProductDetails.discountPrice}</Text>
+                          <Text style={styles.detailOriginal}>₹{selectedProductDetails.price}</Text>
+                        </>
+                      ) : (
+                        <Text style={styles.detailPrice}>₹{selectedProductDetails.price}</Text>
+                      )}
+                    </View>
+
+                    <View style={styles.badgeRow}>
+                      <View style={[styles.weatherBadge, { backgroundColor: selectedProductDetails.availability ? '#1b4332' : '#f87171', borderColor: selectedProductDetails.availability ? '#40916c' : '#f87171' }]}>
+                        <Text style={styles.weatherText}>
+                          {selectedProductDetails.availability ? `In Stock (${selectedProductDetails.inventory?.stock} left)` : 'Out of Stock'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Text style={styles.detailSectionTitle}>Product Description</Text>
+                    <Text style={styles.detailText}>{selectedProductDetails.description}</Text>
+
+                    {selectedProductDetails.specifications && (
+                      <>
+                        <Text style={styles.detailSectionTitle}>Technical Specifications</Text>
+                        <Text style={styles.detailText}>{selectedProductDetails.specifications}</Text>
+                      </>
+                    )}
+
+                    <Text style={styles.detailSectionTitle}>Local Verified Seller</Text>
+                    <View style={styles.sellerCard}>
+                      <Text style={styles.sellerName}>{selectedProductDetails.seller?.businessName}</Text>
+                      <Text style={styles.sellerText}>📞 {selectedProductDetails.seller?.phoneNumber}</Text>
+                      <Text style={styles.sellerText}>📍 {selectedProductDetails.seller?.address}</Text>
+                    </View>
+
+                    <TouchableOpacity style={[styles.submitBtn, { marginTop: 30 }]} disabled={!selectedProductDetails.availability}>
+                      <Text style={styles.submitBtnText}>Add to Cart</Text>
+                    </TouchableOpacity>
+                  </View>
+                </ScrollView>
+              )}
+            </View>
+          )}
         </View>
       )}
 
@@ -337,7 +524,7 @@ export default function App() {
           <Text style={styles.wipDesc}>Logged in as: {userProfile.email}</Text>
           <Text style={styles.wipDesc}>Phone: {userProfile.farmerProfile?.phoneNumber}</Text>
           
-          <TouchableOpacity style={[styles.submitBtn, { marginTop: 30, backgroundColor: '#f87171' }]} onPress={handleLogout}>
+          <TouchableOpacity style={[styles.submitBtn, { marginTop: 30, backgroundColor: '#f87171', width: 200 }]} onPress={handleLogout}>
             <Text style={styles.submitBtnText}>Logout</Text>
           </TouchableOpacity>
         </View>
@@ -353,7 +540,7 @@ export default function App() {
 
       {/* Mock Navigation Tabs */}
       <View style={styles.tabBar}>
-        <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('home')}>
+        <TouchableOpacity style={styles.tabItem} onPress={() => { setActiveTab('home'); setActiveScreen('list'); setSelectedProductId(null); }}>
           <Text style={[styles.tabText, activeTab === 'home' && styles.tabActive]}>🏠 Home</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('cart')}>
@@ -491,39 +678,75 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+    gap: 10,
+  },
   searchContainer: {
+    flex: 1,
     backgroundColor: '#1f2937',
     borderRadius: 8,
     paddingHorizontal: 12,
-    height: 48,
+    height: 44,
     justifyContent: 'center',
-    marginBottom: 16,
   },
   searchInput: {
     color: '#ffffff',
-    fontSize: 15,
+    fontSize: 14,
   },
-  promoBanner: {
-    backgroundColor: '#2d6a4f',
+  filterTrigger: {
+    backgroundColor: '#111827',
+    borderWidth: 1,
+    borderColor: '#374151',
+    borderRadius: 8,
+    height: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  filterTriggerText: {
+    color: '#52b788',
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  filterPanel: {
+    backgroundColor: '#111827',
+    borderWidth: 1,
+    borderColor: '#374151',
     borderRadius: 12,
     padding: 16,
-    marginBottom: 20,
+    marginBottom: 16,
   },
-  promoTitle: {
+  filterTitle: {
     color: '#ffffff',
-    fontSize: 18,
     fontWeight: 'bold',
+    fontSize: 14,
+    marginBottom: 10,
   },
-  promoSubtitle: {
-    color: '#d8f3dc',
+  priceFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 10,
+  },
+  filterInput: {
+    backgroundColor: '#1f2937',
+    borderWidth: 1,
+    borderColor: '#374151',
+    borderRadius: 6,
+    height: 36,
+    paddingHorizontal: 10,
+    color: '#ffffff',
     fontSize: 13,
-    marginTop: 4,
+    flex: 1,
   },
   sectionTitle: {
     color: '#ffffff',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: 'bold',
     marginBottom: 12,
+    marginTop: 8,
   },
   categoriesScroll: {
     marginBottom: 20,
@@ -532,14 +755,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#111827',
     borderWidth: 1,
     borderColor: '#1f2937',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
     marginRight: 10,
   },
   categoryText: {
     color: '#52b788',
     fontWeight: '600',
+    fontSize: 12,
   },
   productGrid: {
     flexDirection: 'row',
@@ -557,49 +781,37 @@ const styles = StyleSheet.create({
   },
   productImage: {
     width: '100%',
-    height: 120,
+    height: 110,
     backgroundColor: '#1f2937',
   },
   productDetails: {
-    padding: 10,
+    padding: 8,
   },
   productName: {
     color: '#ffffff',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
   },
   productUnit: {
     color: '#9ca3af',
-    fontSize: 11,
+    fontSize: 10,
     marginTop: 2,
   },
   priceRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 6,
-    marginBottom: 10,
+    marginTop: 4,
   },
   productPrice: {
     color: '#52b788',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: 'bold',
   },
   originalPrice: {
     color: '#6b7280',
-    fontSize: 11,
+    fontSize: 10,
     textDecorationLine: 'line-through',
     marginLeft: 6,
-  },
-  addButton: {
-    backgroundColor: '#2d6a4f',
-    borderRadius: 6,
-    paddingVertical: 6,
-    alignItems: 'center',
-  },
-  addButtonText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: 'bold',
   },
   tabBar: {
     position: 'absolute',
@@ -642,5 +854,95 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 6,
     textAlign: 'center',
+  },
+  backButton: {
+    marginTop: 16,
+    marginBottom: 16,
+    alignSelf: 'flex-start',
+  },
+  backButtonText: {
+    color: '#52b788',
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  detailImage: {
+    width: '100%',
+    height: 220,
+    borderRadius: 12,
+    backgroundColor: '#1f2937',
+  },
+  detailContainer: {
+    marginTop: 16,
+  },
+  detailBrand: {
+    color: '#52b788',
+    fontSize: 12,
+    fontWeight: 'bold',
+    textTransform: 'uppercase',
+  },
+  detailName: {
+    color: '#ffffff',
+    fontSize: 20,
+    fontWeight: 'bold',
+    marginTop: 4,
+  },
+  detailUnit: {
+    color: '#9ca3af',
+    fontSize: 12,
+    marginTop: 4,
+  },
+  detailPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 12,
+  },
+  detailPrice: {
+    color: '#52b788',
+    fontSize: 24,
+    fontWeight: 'bold',
+  },
+  detailOriginal: {
+    color: '#6b7280',
+    fontSize: 16,
+    textDecorationLine: 'line-through',
+    marginLeft: 10,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    marginBottom: 16,
+  },
+  detailSectionTitle: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: 'bold',
+    marginTop: 16,
+    marginBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1f2937',
+    paddingBottom: 6,
+  },
+  detailText: {
+    color: '#9ca3af',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  sellerCard: {
+    backgroundColor: '#111827',
+    borderWidth: 1,
+    borderColor: '#1f2937',
+    borderRadius: 8,
+    padding: 12,
+    marginTop: 6,
+  },
+  sellerName: {
+    color: '#ffffff',
+    fontWeight: 'bold',
+    fontSize: 14,
+    marginBottom: 6,
+  },
+  sellerText: {
+    color: '#9ca3af',
+    fontSize: 12,
+    marginTop: 2,
   },
 });

@@ -3,28 +3,56 @@ import {
   LayoutDashboard, 
   Package, 
   ShoppingBag, 
-  FileText, 
-  User, 
-  PlusCircle, 
   CheckCircle,
-  TrendingUp,
-  AlertTriangle,
   LogOut,
   Mail,
   Lock,
   Store,
   Phone,
   MapPin,
-  Loader
+  Loader,
+  Edit,
+  Trash2,
+  RefreshCw,
+  Plus
 } from 'lucide-react';
 
-interface MockProduct {
+interface Category {
   id: number;
   name: string;
-  category: string;
+  subcategories: { id: number; name: string }[];
+}
+
+interface Product {
+  id: number;
+  name: string;
+  description: string;
+  brand: string;
   price: number;
+  discountPrice: number | null;
+  unit: string;
+  availability: boolean;
+  status: string;
+  specifications: string | null;
+  subcategoryId: number;
+  subcategory?: { name: string; category?: { name: string } };
+  images?: { imageUrl: string }[];
+  inventory?: { stock: number };
+}
+
+interface InventoryItem {
+  id: number;
+  productId: number;
   stock: number;
-  status: 'Active' | 'Inactive';
+  product: {
+    name: string;
+    brand: string;
+    price: number;
+    unit: string;
+    status: string;
+    availability: boolean;
+    subcategory: { name: string };
+  };
 }
 
 const API_BASE_URL = 'http://localhost:5000/api';
@@ -34,6 +62,32 @@ function App() {
   const [userProfile, setUserProfile] = useState<any>(null);
   const [activeTab, setActiveTab] = useState('dashboard');
   
+  // Catalog states
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+
+  // Add/Edit Product Modal state
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [prodName, setProdName] = useState('');
+  const [prodDesc, setProdDesc] = useState('');
+  const [prodBrand, setProdBrand] = useState('');
+  const [prodPrice, setProdPrice] = useState('');
+  const [prodDiscount, setProdDiscount] = useState('');
+  const [prodUnit, setProdUnit] = useState('Packet');
+  const [prodStock, setProdStock] = useState('50');
+  const [prodImageUrl, setProdImageUrl] = useState('');
+  const [prodSpecs, setProdSpecs] = useState('');
+  const [selectedCatId, setSelectedCatId] = useState('');
+  const [selectedSubId, setSelectedSubId] = useState('');
+
+  // Inventory Quick Edit state
+  const [updatingStockId, setUpdatingStockId] = useState<number | null>(null);
+  const [stockEditValue, setStockEditValue] = useState('');
+
   // Auth Form states
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
@@ -44,26 +98,24 @@ function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
-  const mockProducts: MockProduct[] = [
-    { id: 1, name: 'Pusa Ruby Hybrid Tomato Seeds', category: 'Seeds', price: 199, stock: 120, status: 'Active' },
-    { id: 2, name: 'Premium Organic Vermicompost', category: 'Fertilizers', price: 399, stock: 50, status: 'Active' },
-    { id: 3, name: '2-in-1 Battery & Manual Sprayer', category: 'Farming Tools', price: 2850, stock: 15, status: 'Active' },
-    { id: 4, name: 'Standard Gravity Drip Irrigation Kit', category: 'Irrigation Equipment', price: 3999, stock: 8, status: 'Active' },
-  ];
-
-  // Verify token on mount and fetch details
+  // Fetch initial profile
   useEffect(() => {
     if (token) {
       fetchProfile();
     }
   }, [token]);
 
+  // Fetch catalog info when authenticated
+  useEffect(() => {
+    if (token && userProfile) {
+      fetchCatalog();
+    }
+  }, [token, userProfile, activeTab]);
+
   const fetchProfile = async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/auth/me`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
+        headers: { 'Authorization': `Bearer ${token}` },
       });
       if (response.status === 401) {
         handleLogout();
@@ -76,8 +128,44 @@ function App() {
         handleLogout();
       }
     } catch (err) {
-      console.error('Failed to connect to backend server:', err);
-      setAuthError('Backend server is offline or unreachable. Please run the backend service.');
+      console.error('Profile fetch failed:', err);
+      setAuthError('Connection error: REST API is offline.');
+    }
+  };
+
+  const fetchCatalog = async () => {
+    setLoadingCatalog(true);
+    setCatalogError(null);
+    try {
+      // 1. Fetch categories (always needed for selectors)
+      const catRes = await fetch(`${API_BASE_URL}/categories`);
+      const catJson = await catRes.json();
+      if (catJson.status === 'success') {
+        setCategories(catJson.data.categories);
+      }
+
+      // 2. Fetch products owned by this seller
+      if (userProfile?.sellerProfile) {
+        const prodRes = await fetch(`${API_BASE_URL}/products?sellerId=${userProfile.sellerProfile.id}`);
+        const prodJson = await prodRes.json();
+        if (prodJson.status === 'success') {
+          setProducts(prodJson.data.products);
+        }
+      }
+
+      // 3. Fetch inventory details
+      const invRes = await fetch(`${API_BASE_URL}/inventory`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const invJson = await invRes.json();
+      if (invJson.status === 'success') {
+        setInventory(invJson.data.inventory);
+      }
+    } catch (err) {
+      console.error('Failed to load catalog:', err);
+      setCatalogError('Could not fetch products/inventory. The backend server might be offline.');
+    } finally {
+      setLoadingCatalog(false);
     }
   };
 
@@ -86,6 +174,8 @@ function App() {
     setToken(null);
     setUserProfile(null);
     setAuthError(null);
+    setProducts([]);
+    setInventory([]);
   };
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
@@ -101,16 +191,13 @@ function App() {
 
       const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
 
       const json = await response.json();
 
       if (!response.ok) {
-        // Handle validation or validation errors
         if (json.errors) {
           const firstErrorPath = Object.keys(json.errors)[0];
           const errorMsg = json.errors[firstErrorPath]?._errors?.[0] || 'Validation failed';
@@ -132,18 +219,167 @@ function App() {
         setToken(json.data.token);
         setUserProfile(json.data.user);
       } else {
-        // After registration, auto toggle to login form
         setIsLogin(true);
         setPassword('');
-        setAuthError('Registration successful! Please login with your new account credentials.');
+        setAuthError('Registration successful! Please login with your new credentials.');
       }
     } catch (err) {
       console.error('Auth request failed:', err);
-      setAuthError('Backend connection error: The server is offline or unreachable. Ensure the backend server runs on port 5000.');
+      setAuthError('Backend connection error: The server is offline.');
     } finally {
       setAuthLoading(false);
     }
   };
+
+  // Add/Edit Product Submission
+  const handleProductSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCatalogError(null);
+
+    const body: any = {
+      name: prodName,
+      description: prodDesc,
+      brand: prodBrand,
+      price: parseFloat(prodPrice),
+      unit: prodUnit,
+      specifications: prodSpecs || undefined,
+    };
+
+    if (prodDiscount) {
+      body.discountPrice = parseFloat(prodDiscount);
+    }
+    
+    if (prodImageUrl) {
+      body.imageUrl = prodImageUrl;
+    }
+
+    try {
+      let response;
+      if (editingProduct) {
+        // Edit flow
+        response = await fetch(`${API_BASE_URL}/products/${editingProduct.id}`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify(body),
+        });
+      } else {
+        // Add flow
+        body.subcategoryId = parseInt(selectedSubId);
+        body.stock = parseInt(prodStock);
+        response = await fetch(`${API_BASE_URL}/products`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify(body),
+        });
+      }
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        if (json.errors) {
+          const firstErrorPath = Object.keys(json.errors)[0];
+          const errorMsg = json.errors[firstErrorPath]?._errors?.[0] || 'Validation failed';
+          alert(`Error: ${firstErrorPath} - ${errorMsg}`);
+        } else {
+          alert(`Error: ${json.message || 'Operation failed'}`);
+        }
+        return;
+      }
+
+      setIsModalOpen(false);
+      resetProductForm();
+      fetchCatalog();
+    } catch (err) {
+      console.error('Product save failed:', err);
+      alert('Network error. Failed to save product details.');
+    }
+  };
+
+  const resetProductForm = () => {
+    setEditingProduct(null);
+    setProdName('');
+    setProdDesc('');
+    setProdBrand('');
+    setProdPrice('');
+    setProdDiscount('');
+    setProdUnit('Packet');
+    setProdStock('50');
+    setProdImageUrl('');
+    setProdSpecs('');
+    setSelectedCatId('');
+    setSelectedSubId('');
+  };
+
+  const handleEditClick = (p: Product) => {
+    setEditingProduct(p);
+    setProdName(p.name);
+    setProdDesc(p.description);
+    setProdBrand(p.brand);
+    setProdPrice(p.price.toString());
+    setProdDiscount(p.discountPrice ? p.discountPrice.toString() : '');
+    setProdUnit(p.unit);
+    setProdImageUrl(p.images?.[0]?.imageUrl || '');
+    setProdSpecs(p.specifications || '');
+    setIsModalOpen(true);
+  };
+
+  const handleDeleteProduct = async (id: number) => {
+    if (!confirm('Are you sure you want to deactivate this product from the catalog?')) return;
+    try {
+      const response = await fetch(`${API_BASE_URL}/products/${id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (response.ok) {
+        fetchCatalog();
+      } else {
+        const json = await response.json();
+        alert(json.message || 'Deactivation failed.');
+      }
+    } catch (err) {
+      console.error('Delete failed:', err);
+    }
+  };
+
+  // Inventory Quick Update Stock
+  const handleStockUpdate = async (productId: number) => {
+    const stockVal = parseInt(stockEditValue);
+    if (isNaN(stockVal) || stockVal < 0) {
+      alert('Stock count must be a non-negative integer.');
+      return;
+    }
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/inventory/${productId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ stock: stockVal }),
+      });
+
+      if (response.ok) {
+        setUpdatingStockId(null);
+        setStockEditValue('');
+        fetchCatalog();
+      } else {
+        const json = await response.json();
+        alert(json.message || 'Stock update failed');
+      }
+    } catch (err) {
+      console.error('Stock update error:', err);
+    }
+  };
+
+  // Helper to find subcategories for selected category
+  const activeSubcategories = categories.find(c => c.id === parseInt(selectedCatId))?.subcategories || [];
 
   // 1. Render Unauthenticated Login/Register Screen
   if (!token || !userProfile) {
@@ -307,23 +543,13 @@ function App() {
             </a>
           </li>
           <li className={`sidebar-item ${activeTab === 'products' ? 'active' : ''}`}>
-            <a href="#products" onClick={() => setActiveTab('products')}>
+            <a href="#products" onClick={() => { setActiveTab('products'); resetProductForm(); }}>
               <Package size={20} /> Products
             </a>
           </li>
-          <li className={`sidebar-item ${activeTab === 'orders' ? 'active' : ''}`}>
-            <a href="#orders" onClick={() => setActiveTab('orders')}>
-              <ShoppingBag size={20} /> Orders
-            </a>
-          </li>
-          <li className={`sidebar-item ${activeTab === 'verification' ? 'active' : ''}`}>
-            <a href="#verification" onClick={() => setActiveTab('verification')}>
-              <FileText size={20} /> Verification
-            </a>
-          </li>
-          <li className={`sidebar-item ${activeTab === 'profile' ? 'active' : ''}`}>
-            <a href="#profile" onClick={() => setActiveTab('profile')}>
-              <User size={20} /> Business Profile
+          <li className={`sidebar-item ${activeTab === 'inventory' ? 'active' : ''}`}>
+            <a href="#inventory" onClick={() => setActiveTab('inventory')}>
+              <ShoppingBag size={20} /> Inventory
             </a>
           </li>
         </ul>
@@ -343,7 +569,7 @@ function App() {
               {userProfile.sellerProfile?.businessName || 'GreenEarth Organics'}
             </h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-              Welcome, {userProfile.email}
+              Welcome, {userProfile.email} | Address: {userProfile.sellerProfile?.address}
             </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -353,82 +579,221 @@ function App() {
           </div>
         </header>
 
+        {catalogError && (
+          <div style={{ backgroundColor: 'rgba(248, 113, 113, 0.15)', border: '1px solid var(--text-danger)', color: 'var(--text-danger)', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem' }}>
+            {catalogError}
+          </div>
+        )}
+
+        {/* Dashboard Tab */}
         {activeTab === 'dashboard' && (
           <div>
             {/* Quick Stats Grid */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.5rem', marginBottom: '2.5rem' }}>
               <div className="glass-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
-                  <span>Total Revenue</span>
-                  <TrendingUp size={20} style={{ color: 'var(--text-success)' }} />
-                </div>
-                <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>₹14,890</div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>+12% from last month</span>
-              </div>
-
-              <div className="glass-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
-                  <span>Active Products</span>
+                  <span>Seeded Products</span>
                   <Package size={20} style={{ color: 'var(--primary-accent)' }} />
                 </div>
-                <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>4</div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>In 4 categories</span>
+                <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>
+                  {products.length}
+                </div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Catalog items stored</span>
               </div>
 
               <div className="glass-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
-                  <span>Orders Received</span>
+                  <span>Inventory Stock</span>
                   <ShoppingBag size={20} style={{ color: 'var(--text-warning)' }} />
                 </div>
-                <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>12</div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>2 pending fulfillment</span>
-              </div>
-
-              <div className="glass-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
-                  <span>Low Stock Items</span>
-                  <AlertTriangle size={20} style={{ color: 'var(--text-danger)' }} />
+                <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>
+                  {inventory.reduce((sum, item) => sum + item.stock, 0)} units
                 </div>
-                <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>1</div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-danger)' }}>Drip Irrigation Kit</span>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>Total items on shelf</span>
               </div>
             </div>
 
-            {/* Inventory Overview */}
+            {/* Quick overview of inventory */}
             <div className="glass-card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                <h2 style={{ fontSize: '1.25rem' }}>Product Inventory Summary</h2>
-                <button className="btn btn-primary">
-                  <PlusCircle size={18} /> Add New Product
-                </button>
-              </div>
+              <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem' }}>Catalog Inventory Overview</h2>
+              {loadingCatalog ? (
+                <div style={{ textAlign: 'center', padding: '2rem' }}><Loader className="animate-spin" size={24} style={{ margin: '0 auto', color: 'var(--primary-accent)' }} /></div>
+              ) : (
+                <div className="table-container">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Product Name</th>
+                        <th>Brand</th>
+                        <th>Price</th>
+                        <th>Current Stock</th>
+                        <th>Availability</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {inventory.map((item) => (
+                        <tr key={item.id}>
+                          <td style={{ fontWeight: 500 }}>{item.product?.name}</td>
+                          <td>{item.product?.brand}</td>
+                          <td>₹{item.product?.price} / {item.product?.unit}</td>
+                          <td>{item.stock} units</td>
+                          <td>
+                            <span className={`badge ${item.stock > 0 ? 'badge-success' : 'badge-danger'}`}>
+                              {item.stock > 0 ? 'In Stock' : 'Out of Stock'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
+        {/* Products Management Tab */}
+        {activeTab === 'products' && (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+              <h2 style={{ fontSize: '1.25rem' }}>Managed Products</h2>
+              <button className="btn btn-primary" onClick={() => { resetProductForm(); setIsModalOpen(true); }}>
+                <Plus size={18} /> Add Product
+              </button>
+            </div>
+
+            {/* Product Add/Edit Modal */}
+            {isModalOpen && (
+              <div style={{ 
+                position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, 
+                backgroundColor: 'rgba(0,0,0,0.7)', display: 'flex', 
+                justifyContent: 'center', alignItems: 'center', zIndex: 100,
+                padding: '1rem'
+              }}>
+                <div className="glass-card" style={{ width: '100%', maxWidth: '580px', maxHeight: '90vh', overflowY: 'auto' }}>
+                  <h3 style={{ fontSize: '1.25rem', marginBottom: '1.5rem' }}>
+                    {editingProduct ? 'Edit Product Parameters' : 'Create New Agriculture Product'}
+                  </h3>
+
+                  <form onSubmit={handleProductSubmit}>
+                    {!editingProduct && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                        <div className="form-group">
+                          <label className="form-label">Category</label>
+                          <select className="form-control" value={selectedCatId} onChange={(e) => { setSelectedCatId(e.target.value); setSelectedSubId(''); }} required>
+                            <option value="">Select Category</option>
+                            {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                          </select>
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">Subcategory</label>
+                          <select className="form-control" value={selectedSubId} onChange={(e) => setSelectedSubId(e.target.value)} required disabled={!selectedCatId}>
+                            <option value="">Select Subcategory</option>
+                            {activeSubcategories.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                          </select>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="form-group">
+                      <label className="form-label">Product Name</label>
+                      <input type="text" className="form-control" value={prodName} onChange={e => setProdName(e.target.value)} placeholder="e.g. Hybrid Cabbage Seeds" required />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Description</label>
+                      <textarea className="form-control" style={{ minHeight: '80px' }} value={prodDesc} onChange={e => setProdDesc(e.target.value)} placeholder="Product crop specifications..." required />
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                      <div className="form-group">
+                        <label className="form-label">Brand</label>
+                        <input type="text" className="form-control" value={prodBrand} onChange={e => setProdBrand(e.target.value)} placeholder="e.g. Mahyco" required />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Unit</label>
+                        <input type="text" className="form-control" value={prodUnit} onChange={e => setProdUnit(e.target.value)} placeholder="e.g. Packet (100g) or Bag" required />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+                      <div className="form-group">
+                        <label className="form-label">Standard Price (₹)</label>
+                        <input type="number" step="0.01" className="form-control" value={prodPrice} onChange={e => setProdPrice(e.target.value)} required />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Discount Price (₹)</label>
+                        <input type="number" step="0.01" className="form-control" value={prodDiscount} onChange={e => setProdDiscount(e.target.value)} placeholder="optional" />
+                      </div>
+                      {!editingProduct && (
+                        <div className="form-group">
+                          <label className="form-label">Initial Stock</label>
+                          <input type="number" className="form-control" value={prodStock} onChange={e => setProdStock(e.target.value)} required />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Image URL</label>
+                      <input type="url" className="form-control" value={prodImageUrl} onChange={e => setProdImageUrl(e.target.value)} placeholder="http://images..." />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Specifications (JSON or text)</label>
+                      <input type="text" className="form-control" value={prodSpecs} onChange={e => setProdSpecs(e.target.value)} placeholder="Germination rate, purity..." />
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '1rem', marginTop: '2rem', justifyContent: 'flex-end' }}>
+                      <button type="button" className="btn btn-secondary" onClick={() => { setIsModalOpen(false); resetProductForm(); }}>Cancel</button>
+                      <button type="submit" className="btn btn-primary">Save Product</button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
+
+            {/* Products Table */}
+            <div className="glass-card">
               <div className="table-container">
                 <table>
                   <thead>
                     <tr>
                       <th>Product Name</th>
-                      <th>Category</th>
+                      <th>Brand</th>
                       <th>Price</th>
-                      <th>Stock Quantity</th>
-                      <th>Status</th>
+                      <th>Unit</th>
+                      <th>Category Path</th>
+                      <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {mockProducts.map((p) => (
+                    {products.map(p => (
                       <tr key={p.id}>
                         <td style={{ fontWeight: 500 }}>{p.name}</td>
-                        <td>{p.category}</td>
-                        <td>₹{p.price.toLocaleString('en-IN')}</td>
+                        <td>{p.brand}</td>
                         <td>
-                          <span style={{ color: p.stock <= 10 ? 'var(--text-danger)' : 'inherit' }}>
-                            {p.stock} units
-                          </span>
+                          {p.discountPrice ? (
+                            <>
+                              <span style={{ color: 'var(--primary-accent)', fontWeight: 'bold' }}>₹{p.discountPrice}</span>
+                              <span style={{ textDecoration: 'line-through', color: 'var(--text-muted)', fontSize: '0.8rem', marginLeft: '0.5rem' }}>₹{p.price}</span>
+                            </>
+                          ) : (
+                            <span>₹{p.price}</span>
+                          )}
+                        </td>
+                        <td>{p.unit}</td>
+                        <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                          {p.subcategory?.category?.name} &rarr; {p.subcategory?.name}
                         </td>
                         <td>
-                          <span className={`badge ${p.status === 'Active' ? 'badge-success' : 'badge-warning'}`}>
-                            {p.status}
-                          </span>
+                          <div style={{ display: 'flex', gap: '0.5rem' }}>
+                            <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px' }} onClick={() => handleEditClick(p)}>
+                              <Edit size={14} />
+                            </button>
+                            <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px', color: 'var(--text-danger)' }} onClick={() => handleDeleteProduct(p.id)}>
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -439,13 +804,65 @@ function App() {
           </div>
         )}
 
-        {activeTab !== 'dashboard' && (
-          <div className="glass-card" style={{ textAlign: 'center', padding: '4rem 2rem' }}>
-            <Package size={48} style={{ color: 'var(--text-muted)', marginBottom: '1rem' }} />
-            <h3>Module Work-in-Progress</h3>
-            <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-              The {activeTab.toUpperCase()} dashboard component is registered and will be integrated with full API controllers in the next phase.
-            </p>
+        {/* Inventory Management Tab */}
+        {activeTab === 'inventory' && (
+          <div>
+            <h2 style={{ fontSize: '1.25rem', marginBottom: '1.5rem' }}>Manage Stock Quantity</h2>
+            <div className="glass-card">
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Product Name</th>
+                      <th>Brand</th>
+                      <th>Unit</th>
+                      <th>Stock Quantity</th>
+                      <th>Quick Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {inventory.map(item => (
+                      <tr key={item.id}>
+                        <td style={{ fontWeight: 500 }}>{item.product?.name}</td>
+                        <td>{item.product?.brand}</td>
+                        <td>{item.product?.unit}</td>
+                        <td>
+                          {updatingStockId === item.productId ? (
+                            <input 
+                              type="number" 
+                              className="form-control" 
+                              style={{ width: '100px', display: 'inline' }} 
+                              value={stockEditValue} 
+                              onChange={(e) => setStockEditValue(e.target.value)} 
+                            />
+                          ) : (
+                            <span style={{ fontWeight: 'bold', color: item.stock <= 5 ? 'var(--text-danger)' : 'inherit' }}>
+                              {item.stock} units
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          {updatingStockId === item.productId ? (
+                            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                              <button className="btn btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => handleStockUpdate(item.productId)}>
+                                Save
+                              </button>
+                              <button className="btn btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => setUpdatingStockId(null)}>
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button className="btn btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', display: 'flex', gap: '0.25rem' }} onClick={() => { setUpdatingStockId(item.productId); setStockEditValue(item.stock.toString()); }}>
+                              <RefreshCw size={12} /> Adjust Stock
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
       </main>

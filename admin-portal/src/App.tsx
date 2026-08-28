@@ -1,26 +1,48 @@
 import { useState, useEffect } from 'react';
 import { 
   LayoutDashboard, 
-  Users, 
   Store, 
-  ShieldCheck, 
-  ShoppingBag, 
-  Bell, 
-  Check, 
-  X, 
   LogOut,
   Mail,
   Lock,
-  Loader
+  Loader,
+  PlusCircle,
+  Edit,
+  Trash2,
+  Package
 } from 'lucide-react';
 
-interface SellerRequest {
+interface Category {
   id: number;
-  businessName: string;
-  ownerName: string;
-  phoneNumber: string;
-  submittedAt: string;
-  status: 'Pending' | 'Approved' | 'Rejected';
+  name: string;
+  description: string | null;
+  subcategories?: { id: number; name: string }[];
+}
+
+interface Product {
+  id: number;
+  name: string;
+  brand: string;
+  price: number;
+  discountPrice: number | null;
+  unit: string;
+  availability: boolean;
+  status: string;
+  seller?: { businessName: string };
+  subcategory?: { name: string; category?: { name: string } };
+}
+
+interface InventoryItem {
+  id: number;
+  productId: number;
+  stock: number;
+  product: {
+    name: string;
+    brand: string;
+    price: number;
+    unit: string;
+    availability: boolean;
+  };
 }
 
 const API_BASE_URL = 'http://localhost:5000/api';
@@ -30,17 +52,23 @@ function App() {
   const [userProfile, setUserProfile] = useState<any>(null);
   const [activeTab, setActiveTab] = useState('dashboard');
   
+  // Platform catalog states
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [platformError, setPlatformError] = useState<string | null>(null);
+
+  // Category Add/Edit Modal state
+  const [isCatModalOpen, setIsCatModalOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [catName, setCatName] = useState('');
+  const [catDesc, setCatDesc] = useState('');
+
   // Auth states
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
-
-  const [requests, setRequests] = useState<SellerRequest[]>([
-    { id: 1, businessName: 'Hindustan Agro Traders', ownerName: 'Aman Sharma', phoneNumber: '9888877777', submittedAt: '2026-08-27', status: 'Pending' },
-    { id: 2, businessName: 'Sai Fertilizers & Seeds', ownerName: 'Dilip Patil', phoneNumber: '9777766666', submittedAt: '2026-08-28', status: 'Pending' },
-    { id: 3, businessName: 'GreenEarth Organics', ownerName: 'Sanjay Deshmukh', phoneNumber: '9876543210', submittedAt: '2026-08-25', status: 'Approved' },
-  ]);
 
   useEffect(() => {
     if (token) {
@@ -48,12 +76,16 @@ function App() {
     }
   }, [token]);
 
+  useEffect(() => {
+    if (token && userProfile) {
+      fetchPlatformData();
+    }
+  }, [token, userProfile, activeTab]);
+
   const fetchProfile = async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/auth/me`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
+        headers: { 'Authorization': `Bearer ${token}` },
       });
       if (response.status === 401) {
         handleLogout();
@@ -66,8 +98,39 @@ function App() {
         handleLogout();
       }
     } catch (err) {
-      console.error('Failed to connect to backend server:', err);
-      setAuthError('Backend server is offline or unreachable. Please run the backend service.');
+      console.error('Profile fetch failed:', err);
+      setAuthError('Connection error: REST API is offline.');
+    }
+  };
+
+  const fetchPlatformData = async () => {
+    setPlatformError(null);
+    try {
+      // 1. Fetch Categories
+      const catRes = await fetch(`${API_BASE_URL}/categories`);
+      const catJson = await catRes.json();
+      if (catJson.status === 'success') {
+        setCategories(catJson.data.categories);
+      }
+
+      // 2. Fetch platform-wide products
+      const prodRes = await fetch(`${API_BASE_URL}/products`);
+      const prodJson = await prodRes.json();
+      if (prodJson.status === 'success') {
+        setProducts(prodJson.data.products);
+      }
+
+      // 3. Fetch platform-wide inventory
+      const invRes = await fetch(`${API_BASE_URL}/inventory`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const invJson = await invRes.json();
+      if (invJson.status === 'success') {
+        setInventory(invJson.data.inventory);
+      }
+    } catch (err) {
+      console.error('Failed to load platform data:', err);
+      setPlatformError('Connection error: Could not load platform catalog data.');
     }
   };
 
@@ -76,6 +139,9 @@ function App() {
     setToken(null);
     setUserProfile(null);
     setAuthError(null);
+    setCategories([]);
+    setProducts([]);
+    setInventory([]);
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -86,9 +152,7 @@ function App() {
     try {
       const response = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
 
@@ -111,21 +175,95 @@ function App() {
       setUserProfile(json.data.user);
     } catch (err) {
       console.error('Auth request failed:', err);
-      setAuthError('Backend connection error: The server is offline or unreachable. Ensure the backend server runs on port 5000.');
+      setAuthError('Backend connection error: The server is offline.');
     } finally {
       setAuthLoading(false);
     }
   };
 
-  const handleApprove = (id: number) => {
-    setRequests(prev => prev.map(req => req.id === id ? { ...req, status: 'Approved' } : req));
+  // Category CRUD
+  const handleCategorySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      let response;
+      if (editingCategory) {
+        response = await fetch(`${API_BASE_URL}/categories/${editingCategory.id}`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify({ name: catName, description: catDesc }),
+        });
+      } else {
+        response = await fetch(`${API_BASE_URL}/categories`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify({ name: catName, description: catDesc }),
+        });
+      }
+
+      const json = await response.json();
+      if (response.ok) {
+        setIsCatModalOpen(false);
+        setEditingCategory(null);
+        setCatName('');
+        setCatDesc('');
+        fetchPlatformData();
+      } else {
+        alert(json.message || 'Operation failed');
+      }
+    } catch (err) {
+      console.error('Category save failed:', err);
+    }
   };
 
-  const handleReject = (id: number) => {
-    setRequests(prev => prev.map(req => req.id === id ? { ...req, status: 'Rejected' } : req));
+  const handleEditCatClick = (c: Category) => {
+    setEditingCategory(c);
+    setCatName(c.name);
+    setCatDesc(c.description || '');
+    setIsCatModalOpen(true);
   };
 
-  const pendingCount = requests.filter(r => r.status === 'Pending').length;
+  const handleDeleteCategory = async (id: number) => {
+    if (!confirm('Are you sure you want to delete this category? All subcategories will be removed!')) return;
+    try {
+      const response = await fetch(`${API_BASE_URL}/categories/${id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (response.ok) {
+        fetchPlatformData();
+      } else {
+        const json = await response.json();
+        alert(json.message || 'Deletion failed');
+      }
+    } catch (err) {
+      console.error('Delete category error:', err);
+    }
+  };
+
+  // Product Moderation (Deactivate Product)
+  const handleDeactivateProduct = async (id: number) => {
+    if (!confirm('Are you sure you want to deactivate/moderate this product from the platform?')) return;
+    try {
+      const response = await fetch(`${API_BASE_URL}/products/${id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (response.ok) {
+        fetchPlatformData();
+      } else {
+        const json = await response.json();
+        alert(json.message || 'Deactivation failed.');
+      }
+    } catch (err) {
+      console.error('Moderate delete failed:', err);
+    }
+  };
 
   // 1. Render Unauthenticated Admin Sign In Page
   if (!token || !userProfile) {
@@ -219,32 +357,14 @@ function App() {
               <LayoutDashboard size={20} /> Dashboard
             </a>
           </li>
-          <li className={`sidebar-item ${activeTab === 'users' ? 'active' : ''}`}>
-            <a href="#users" onClick={() => setActiveTab('users')}>
-              <Users size={20} /> User Accounts
+          <li className={`sidebar-item ${activeTab === 'categories' ? 'active' : ''}`}>
+            <a href="#categories" onClick={() => setActiveTab('categories')}>
+              <Store size={20} /> Categories
             </a>
           </li>
-          <li className={`sidebar-item ${activeTab === 'sellers' ? 'active' : ''}`}>
-            <a href="#sellers" onClick={() => setActiveTab('sellers')}>
-              <Store size={20} /> Sellers List
-            </a>
-          </li>
-          <li className={`sidebar-item ${activeTab === 'verifications' ? 'active' : ''}`}>
-            <a href="#verifications" onClick={() => setActiveTab('verifications')}>
-              <ShieldCheck size={20} /> Verifications
-              {pendingCount > 0 && (
-                <span className="badge badge-warning" style={{ marginLeft: 'auto', borderRadius: '50%' }}>{pendingCount}</span>
-              )}
-            </a>
-          </li>
-          <li className={`sidebar-item ${activeTab === 'orders' ? 'active' : ''}`}>
-            <a href="#orders" onClick={() => setActiveTab('orders')}>
-              <ShoppingBag size={20} /> All Orders
-            </a>
-          </li>
-          <li className={`sidebar-item ${activeTab === 'notifications' ? 'active' : ''}`}>
-            <a href="#notifications" onClick={() => setActiveTab('notifications')}>
-              <Bell size={20} /> Broadcasts
+          <li className={`sidebar-item ${activeTab === 'products' ? 'active' : ''}`}>
+            <a href="#products" onClick={() => setActiveTab('products')}>
+              <Package size={20} /> Products Catalog
             </a>
           </li>
         </ul>
@@ -272,80 +392,62 @@ function App() {
           </div>
         </header>
 
+        {platformError && (
+          <div style={{ backgroundColor: 'rgba(248, 113, 113, 0.15)', border: '1px solid var(--text-danger)', color: 'var(--text-danger)', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem' }}>
+            {platformError}
+          </div>
+        )}
+
+        {/* Dashboard Panel */}
         {activeTab === 'dashboard' && (
           <div>
-            {/* Quick Stats Grid */}
             <div className="grid-3">
               <div className="glass-card">
-                <span style={{ color: 'var(--text-secondary)' }}>Total Farmers</span>
-                <div className="stat-value">1,482</div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>+45 registered this week</span>
+                <span style={{ color: 'var(--text-secondary)' }}>System Categories</span>
+                <div className="stat-value">{categories.length}</div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>Active marketplace departments</span>
               </div>
 
               <div className="glass-card">
-                <span style={{ color: 'var(--text-secondary)' }}>Approved Sellers</span>
-                <div className="stat-value">36</div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-warning)' }}>{pendingCount} pending verification</span>
+                <span style={{ color: 'var(--text-secondary)' }}>Marketplace Products</span>
+                <div className="stat-value">{products.length}</div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>Seeded products listed</span>
               </div>
 
               <div className="glass-card">
-                <span style={{ color: 'var(--text-secondary)' }}>Total Transaction Vol.</span>
-                <div className="stat-value">₹4,89,320</div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>+18.4% growth</span>
+                <span style={{ color: 'var(--text-secondary)' }}>Inventory Storage</span>
+                <div className="stat-value">
+                  {inventory.reduce((sum, item) => sum + item.stock, 0)} units
+                </div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>Total global stock count</span>
               </div>
             </div>
 
-            {/* Pending Seller Verifications */}
+            {/* Quick overview of all products and sellers */}
             <div className="glass-card">
-              <h2 style={{ fontSize: '1.25rem', marginBottom: '1.5rem' }}>Pending Seller Verification Requests</h2>
+              <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem' }}>Global Stock Auditing</h2>
               <div className="table-container">
                 <table>
                   <thead>
                     <tr>
-                      <th>Business Name</th>
-                      <th>Owner Name</th>
-                      <th>Phone</th>
-                      <th>Submitted Date</th>
-                      <th>Status</th>
-                      <th>Actions</th>
+                      <th>Product Name</th>
+                      <th>Brand</th>
+                      <th>Price</th>
+                      <th>Stock Quantity</th>
+                      <th>Availability</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {requests.map((r) => (
-                      <tr key={r.id}>
-                        <td style={{ fontWeight: 500 }}>{r.businessName}</td>
-                        <td>{r.ownerName}</td>
-                        <td>{r.phoneNumber}</td>
-                        <td>{r.submittedAt}</td>
+                    {inventory.map(item => (
+                      <tr key={item.id}>
+                        <td style={{ fontWeight: 500 }}>{item.product?.name}</td>
+                        <td>{item.product?.brand}</td>
+                        <td>₹{item.product?.price}</td>
+                        <td>{item.stock} units</td>
                         <td>
-                          <span className={`badge ${
-                            r.status === 'Approved' ? 'badge-success' : 
-                            r.status === 'Pending' ? 'badge-warning' : 'badge-danger'
-                          }`}>
-                            {r.status}
+                          <span className={`badge ${item.product?.availability ? 'badge-success' : 'badge-danger'}`}>
+                            {item.product?.availability ? 'In Stock' : 'Out of Stock'}
                           </span>
-                        </td>
-                        <td>
-                          {r.status === 'Pending' ? (
-                            <div style={{ display: 'flex', gap: '0.5rem' }}>
-                              <button 
-                                className="btn btn-primary" 
-                                style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', background: 'var(--primary-light)' }}
-                                onClick={() => handleApprove(r.id)}
-                              >
-                                <Check size={14} /> Approve
-                              </button>
-                              <button 
-                                className="btn btn-secondary" 
-                                style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', color: 'var(--text-danger)' }}
-                                onClick={() => handleReject(r.id)}
-                              >
-                                <X size={14} /> Reject
-                              </button>
-                            </div>
-                          ) : (
-                            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Action Completed</span>
-                          )}
                         </td>
                       </tr>
                     ))}
@@ -356,13 +458,118 @@ function App() {
           </div>
         )}
 
-        {activeTab !== 'dashboard' && (
-          <div className="glass-card" style={{ textAlign: 'center', padding: '4rem 2rem' }}>
-            <ShieldCheck size={48} style={{ color: 'var(--text-muted)', marginBottom: '1rem' }} />
-            <h3>Module Work-in-Progress</h3>
-            <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-              The admin {activeTab.toUpperCase()} dashboard component is registered and will be integrated with database controllers in the next phase.
-            </p>
+        {/* Categories Management Panel */}
+        {activeTab === 'categories' && (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+              <h2 style={{ fontSize: '1.25rem' }}>Category Settings</h2>
+              <button className="btn btn-primary" onClick={() => { setEditingCategory(null); setCatName(''); setCatDesc(''); setIsCatModalOpen(true); }}>
+                <PlusCircle size={18} /> Add Category
+              </button>
+            </div>
+
+            {isCatModalOpen && (
+              <div style={{ 
+                position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, 
+                backgroundColor: 'rgba(0,0,0,0.7)', display: 'flex', 
+                justifyContent: 'center', alignItems: 'center', zIndex: 100
+              }}>
+                <div className="glass-card" style={{ width: '100%', maxWidth: '480px' }}>
+                  <h3 style={{ fontSize: '1.25rem', marginBottom: '1.5rem' }}>
+                    {editingCategory ? 'Edit Category Parameters' : 'Add Category'}
+                  </h3>
+                  <form onSubmit={handleCategorySubmit}>
+                    <div className="form-group">
+                      <label className="form-label">Category Name</label>
+                      <input type="text" className="form-control" value={catName} onChange={e => setCatName(e.target.value)} placeholder="e.g. Bio-fertilizers" required />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Description</label>
+                      <textarea className="form-control" style={{ minHeight: '80px' }} value={catDesc} onChange={e => setCatDesc(e.target.value)} placeholder="Category descriptions..." />
+                    </div>
+                    <div style={{ display: 'flex', gap: '1rem', marginTop: '1.5rem', justifyContent: 'flex-end' }}>
+                      <button type="button" className="btn btn-secondary" onClick={() => setIsCatModalOpen(false)}>Cancel</button>
+                      <button type="submit" className="btn btn-primary">Save Category</button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
+
+            <div className="glass-card">
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Category Name</th>
+                      <th>Description</th>
+                      <th>Subcategories Count</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {categories.map(c => (
+                      <tr key={c.id}>
+                        <td style={{ fontWeight: 500 }}>{c.name}</td>
+                        <td>{c.description || 'No description'}</td>
+                        <td>{c.subcategories?.length || 0} subcategories</td>
+                        <td>
+                          <div style={{ display: 'flex', gap: '0.5rem' }}>
+                            <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px' }} onClick={() => handleEditCatClick(c)}>
+                              <Edit size={14} />
+                            </button>
+                            <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px', color: 'var(--text-danger)' }} onClick={() => handleDeleteCategory(c.id)}>
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Platform Products Catalog Tab */}
+        {activeTab === 'products' && (
+          <div>
+            <h2 style={{ fontSize: '1.25rem', marginBottom: '1.5rem' }}>Global Products Catalog</h2>
+            <div className="glass-card">
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Product Name</th>
+                      <th>Brand</th>
+                      <th>Price</th>
+                      <th>Seller Account</th>
+                      <th>Subcategory Path</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {products.map(p => (
+                      <tr key={p.id}>
+                        <td style={{ fontWeight: 500 }}>{p.name}</td>
+                        <td>{p.brand}</td>
+                        <td>₹{p.price}</td>
+                        <td style={{ fontWeight: 500, color: 'var(--primary-glare)' }}>{p.seller?.businessName}</td>
+                        <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                          {p.subcategory?.category?.name} &rarr; {p.subcategory?.name}
+                        </td>
+                        <td>
+                          <button className="btn btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', color: 'var(--text-danger)', display: 'flex', gap: '0.25rem' }} onClick={() => handleDeactivateProduct(p.id)}>
+                            <Trash2 size={12} /> Moderate Deactivate
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
       </main>
