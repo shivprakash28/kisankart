@@ -7,9 +7,14 @@ import {
   Lock,
   Loader,
   PlusCircle,
-  Edit,
-  Trash2,
-  Package
+  Package,
+  Users,
+  CheckCircle,
+  XCircle,
+  ShoppingBag,
+  Eye,
+  FileText,
+  AlertTriangle
 } from 'lucide-react';
 
 interface Category {
@@ -28,8 +33,53 @@ interface Product {
   unit: string;
   availability: boolean;
   status: string;
+  sellerId: number;
   seller?: { businessName: string };
   subcategory?: { name: string; category?: { name: string } };
+  inventory?: { stock: number };
+}
+
+interface User {
+  id: number;
+  email: string;
+  role: string;
+  isActive: boolean;
+  createdAt: string;
+  farmerProfile?: { name: string; phoneNumber: string };
+  sellerProfile?: { businessName: string; phoneNumber: string; verificationStatus: string };
+}
+
+interface Seller {
+  id: number;
+  businessName: string;
+  phoneNumber: string;
+  address: string;
+  gstin: string | null;
+  pan: string | null;
+  verificationStatus: string;
+  createdAt: string;
+  user: { email: string; isActive: boolean };
+}
+
+interface Order {
+  id: number;
+  userId: number;
+  totalAmount: number;
+  status: string;
+  paymentStatus: string;
+  createdAt: string;
+  items: {
+    id: number;
+    productId: number;
+    quantity: number;
+    priceAtPurchase: number;
+    product: { name: string; seller: { businessName: string } };
+  }[];
+  user: {
+    email: string;
+    farmerProfile?: { name: string; phoneNumber: string };
+    addresses: { street: string; city: string; state: string; postalCode: string }[];
+  };
 }
 
 interface InventoryItem {
@@ -42,6 +92,8 @@ interface InventoryItem {
     price: number;
     unit: string;
     availability: boolean;
+    seller: { businessName: string };
+    subcategory: { name: string; category: { name: string } };
   };
 }
 
@@ -51,24 +103,53 @@ function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('admin_token'));
   const [userProfile, setUserProfile] = useState<any>(null);
   const [activeTab, setActiveTab] = useState('dashboard');
-  
-  // Platform catalog states
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [inventory, setInventory] = useState<InventoryItem[]>([]);
-  const [platformError, setPlatformError] = useState<string | null>(null);
 
-  // Category Add/Edit Modal state
+  // Stats
+  const [dashboardStats, setDashboardStats] = useState<any>(null);
+
+  // Lists
+  const [users, setUsers] = useState<User[]>([]);
+  const [sellers, setSellers] = useState<Seller[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+
+  // Search/Filters
+  const [userRoleFilter, setUserRoleFilter] = useState('');
+  const [userSearch, setUserSearch] = useState('');
+  const [sellerSearch, setSellerSearch] = useState('');
+  const [productSearch, setProductSearch] = useState('');
+  const [productStatusFilter, setProductStatusFilter] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState('');
+
+  // Selected Detail Modal states
+  const [selectedSeller, setSelectedSeller] = useState<Seller | null>(null);
+  const [sellerProducts, setSellerProducts] = useState<Product[]>([]);
+  const [sellerOrders, setSellerOrders] = useState<any[]>([]);
+  const [loadingSellerDetails, setLoadingSellerDetails] = useState(false);
+
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+
+  // Category Add/Edit Modal
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [catName, setCatName] = useState('');
   const [catDesc, setCatDesc] = useState('');
+
+  // Subcategory Add Modal
+  const [isSubModalOpen, setIsSubModalOpen] = useState(false);
+  const [selectedParentCatId, setSelectedParentCatId] = useState<number | null>(null);
+  const [subName, setSubName] = useState('');
 
   // Auth states
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+
+  const [loadingPlatform, setLoadingPlatform] = useState(false);
+  const [platformError, setPlatformError] = useState<string | null>(null);
 
   useEffect(() => {
     if (token) {
@@ -78,9 +159,9 @@ function App() {
 
   useEffect(() => {
     if (token && userProfile) {
-      fetchPlatformData();
+      fetchData();
     }
-  }, [token, userProfile, activeTab]);
+  }, [token, userProfile, activeTab, userRoleFilter, userSearch, sellerSearch, productSearch, productStatusFilter, orderStatusFilter]);
 
   const fetchProfile = async () => {
     try {
@@ -99,38 +180,238 @@ function App() {
       }
     } catch (err) {
       console.error('Profile fetch failed:', err);
-      setAuthError('Connection error: REST API is offline.');
     }
   };
 
-  const fetchPlatformData = async () => {
+  const fetchData = async () => {
+    setLoadingPlatform(true);
     setPlatformError(null);
     try {
-      // 1. Fetch Categories
-      const catRes = await fetch(`${API_BASE_URL}/categories`);
-      const catJson = await catRes.json();
-      if (catJson.status === 'success') {
-        setCategories(catJson.data.categories);
-      }
-
-      // 2. Fetch platform-wide products
-      const prodRes = await fetch(`${API_BASE_URL}/products`);
-      const prodJson = await prodRes.json();
-      if (prodJson.status === 'success') {
-        setProducts(prodJson.data.products);
-      }
-
-      // 3. Fetch platform-wide inventory
-      const invRes = await fetch(`${API_BASE_URL}/inventory`, {
-        headers: { 'Authorization': `Bearer ${token}` },
-      });
-      const invJson = await invRes.json();
-      if (invJson.status === 'success') {
-        setInventory(invJson.data.inventory);
+      if (activeTab === 'dashboard') {
+        const res = await fetch(`${API_BASE_URL}/admin/dashboard`, {
+          headers: { 'Authorization': `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (json.status === 'success') {
+          setDashboardStats(json.data.statistics);
+        }
+      } else if (activeTab === 'users') {
+        let url = `${API_BASE_URL}/admin/users?`;
+        if (userRoleFilter) url += `role=${userRoleFilter}&`;
+        if (userSearch) url += `q=${userSearch}&`;
+        const res = await fetch(url, {
+          headers: { 'Authorization': `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (json.status === 'success') {
+          setUsers(json.data.users);
+        }
+      } else if (activeTab === 'sellers') {
+        let url = `${API_BASE_URL}/admin/sellers?`;
+        if (sellerSearch) url += `q=${sellerSearch}&`;
+        const res = await fetch(url, {
+          headers: { 'Authorization': `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (json.status === 'success') {
+          setSellers(json.data.sellers);
+        }
+      } else if (activeTab === 'products') {
+        let url = `${API_BASE_URL}/admin/products?`;
+        if (productSearch) url += `q=${productSearch}&`;
+        if (productStatusFilter) url += `status=${productStatusFilter}&`;
+        const res = await fetch(url, {
+          headers: { 'Authorization': `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (json.status === 'success') {
+          setProducts(json.data.products);
+        }
+      } else if (activeTab === 'categories') {
+        const res = await fetch(`${API_BASE_URL}/categories`);
+        const json = await res.json();
+        if (json.status === 'success') {
+          setCategories(json.data.categories);
+        }
+      } else if (activeTab === 'orders') {
+        let url = `${API_BASE_URL}/admin/orders?`;
+        if (orderStatusFilter) url += `status=${orderStatusFilter}&`;
+        const res = await fetch(url, {
+          headers: { 'Authorization': `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (json.status === 'success') {
+          setOrders(json.data.orders);
+        }
+      } else if (activeTab === 'inventory') {
+        const res = await fetch(`${API_BASE_URL}/admin/inventory`, {
+          headers: { 'Authorization': `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (json.status === 'success') {
+          setInventory(json.data.inventory);
+        }
       }
     } catch (err) {
-      console.error('Failed to load platform data:', err);
-      setPlatformError('Connection error: Could not load platform catalog data.');
+      console.error('Failed to load data:', err);
+      setPlatformError('Connection error: The REST server is offline.');
+    } finally {
+      setLoadingPlatform(false);
+    }
+  };
+
+  const handleUserStatusToggle = async (userId: number, currentActive: boolean) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/users/${userId}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ isActive: !currentActive }),
+      });
+      const json = await response.json();
+      if (response.ok) {
+        alert(json.message);
+        fetchData();
+      } else {
+        alert(json.message || 'Operation failed.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleSellerStatusToggle = async (sellerId: number, status: string) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/sellers/${sellerId}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ verificationStatus: status }),
+      });
+      if (response.ok) {
+        alert(`Seller verification updated to ${status}.`);
+        fetchData();
+        if (selectedSeller && selectedSeller.id === sellerId) {
+          setSelectedSeller({ ...selectedSeller, verificationStatus: status });
+        }
+      } else {
+        const json = await response.json();
+        alert(json.message || 'Failed to update status.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleProductStatusToggle = async (productId: number, currentStatus: string) => {
+    const nextStatus = currentStatus === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/products/${productId}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (response.ok) {
+        alert(`Product status updated to ${nextStatus}.`);
+        fetchData();
+      } else {
+        const json = await response.json();
+        alert(json.message || 'Failed to toggle product status.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleViewSellerDetails = async (seller: Seller) => {
+    setSelectedSeller(seller);
+    setLoadingSellerDetails(true);
+    try {
+      // Products
+      const prodRes = await fetch(`${API_BASE_URL}/admin/sellers/${seller.id}/products`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const prodJson = await prodRes.json();
+      if (prodJson.status === 'success') {
+        setSellerProducts(prodJson.data.products);
+      }
+
+      // Orders
+      const ordRes = await fetch(`${API_BASE_URL}/admin/sellers/${seller.id}/orders`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const ordJson = await ordRes.json();
+      if (ordJson.status === 'success') {
+        setSellerOrders(ordJson.data.orders);
+      }
+    } catch (err) {
+      console.error('Failed to load seller details:', err);
+    } finally {
+      setLoadingSellerDetails(false);
+    }
+  };
+
+  const handleCategorySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const method = editingCategory ? 'PUT' : 'POST';
+      const endpoint = editingCategory ? `/categories/${editingCategory.id}` : '/categories';
+      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ name: catName, description: catDesc }),
+      });
+
+      if (response.ok) {
+        setIsCatModalOpen(false);
+        setEditingCategory(null);
+        setCatName('');
+        setCatDesc('');
+        fetchData();
+      } else {
+        const json = await response.json();
+        alert(json.message || 'Operation failed.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleSubcategorySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedParentCatId) return;
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/subcategories`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ categoryId: selectedParentCatId, name: subName }),
+      });
+
+      if (response.ok) {
+        setIsSubModalOpen(false);
+        setSelectedParentCatId(null);
+        setSubName('');
+        fetchData();
+      } else {
+        const json = await response.json();
+        alert(json.message || 'Operation failed.');
+      }
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -142,6 +423,8 @@ function App() {
     setCategories([]);
     setProducts([]);
     setInventory([]);
+    setOrders([]);
+    setDashboardStats(null);
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -159,7 +442,7 @@ function App() {
       const json = await response.json();
 
       if (!response.ok) {
-        setAuthError(json.message || 'Login failed. Incorrect credentials.');
+        setAuthError(json.message || 'Login failed.');
         setAuthLoading(false);
         return;
       }
@@ -181,99 +464,15 @@ function App() {
     }
   };
 
-  // Category CRUD
-  const handleCategorySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      let response;
-      if (editingCategory) {
-        response = await fetch(`${API_BASE_URL}/categories/${editingCategory.id}`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-          },
-          body: JSON.stringify({ name: catName, description: catDesc }),
-        });
-      } else {
-        response = await fetch(`${API_BASE_URL}/categories`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-          },
-          body: JSON.stringify({ name: catName, description: catDesc }),
-        });
-      }
-
-      const json = await response.json();
-      if (response.ok) {
-        setIsCatModalOpen(false);
-        setEditingCategory(null);
-        setCatName('');
-        setCatDesc('');
-        fetchPlatformData();
-      } else {
-        alert(json.message || 'Operation failed');
-      }
-    } catch (err) {
-      console.error('Category save failed:', err);
-    }
-  };
-
-  const handleEditCatClick = (c: Category) => {
-    setEditingCategory(c);
-    setCatName(c.name);
-    setCatDesc(c.description || '');
-    setIsCatModalOpen(true);
-  };
-
-  const handleDeleteCategory = async (id: number) => {
-    if (!confirm('Are you sure you want to delete this category? All subcategories will be removed!')) return;
-    try {
-      const response = await fetch(`${API_BASE_URL}/categories/${id}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` },
-      });
-      if (response.ok) {
-        fetchPlatformData();
-      } else {
-        const json = await response.json();
-        alert(json.message || 'Deletion failed');
-      }
-    } catch (err) {
-      console.error('Delete category error:', err);
-    }
-  };
-
-  // Product Moderation (Deactivate Product)
-  const handleDeactivateProduct = async (id: number) => {
-    if (!confirm('Are you sure you want to deactivate/moderate this product from the platform?')) return;
-    try {
-      const response = await fetch(`${API_BASE_URL}/products/${id}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` },
-      });
-      if (response.ok) {
-        fetchPlatformData();
-      } else {
-        const json = await response.json();
-        alert(json.message || 'Deactivation failed.');
-      }
-    } catch (err) {
-      console.error('Moderate delete failed:', err);
-    }
-  };
-
-  // 1. Render Unauthenticated Admin Sign In Page
+  // 1. Render Unauthenticated Console Sign In
   if (!token || !userProfile) {
     return (
-      <div style={{ display: 'flex', minHeight: '100vh', justifyContent: 'center', alignItems: 'center', padding: '1rem' }}>
+      <div style={{ display: 'flex', minHeight: '100vh', justifyContent: 'center', alignItems: 'center', backgroundColor: '#0b0f19', padding: '1rem' }}>
         <div className="glass-card" style={{ width: '100%', maxWidth: '420px', padding: '2.5rem 2rem' }}>
           <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
             <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>KisanKart</h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.25rem' }}>
-              Platform Administration Control
+              Platform Administrator Console
             </p>
           </div>
 
@@ -283,7 +482,7 @@ function App() {
               border: '1px solid var(--text-danger)',
               color: 'var(--text-danger)',
               padding: '0.75rem 1rem', 
-              borderRadius: 'var(--radius-sm)',
+              borderRadius: '8px',
               fontSize: '0.85rem',
               marginBottom: '1.25rem',
               lineHeight: 1.4
@@ -294,7 +493,7 @@ function App() {
 
           <form onSubmit={handleLoginSubmit}>
             <div className="form-group">
-              <label className="form-label">Admin Email Address</label>
+              <label className="form-label">Admin Email</label>
               <div style={{ position: 'relative' }}>
                 <Mail size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
                 <input 
@@ -309,7 +508,7 @@ function App() {
               </div>
             </div>
 
-            <div className="form-group" style={{ marginBottom: '1.75rem' }}>
+            <div className="form-group">
               <label className="form-label">Password</label>
               <div style={{ position: 'relative' }}>
                 <Lock size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
@@ -328,14 +527,10 @@ function App() {
             <button 
               type="submit" 
               className="btn btn-primary" 
-              style={{ width: '100%', justifyContent: 'center', height: '44px' }}
+              style={{ width: '100%', height: '44px', marginTop: '1.5rem', justifyContent: 'center' }}
               disabled={authLoading}
             >
-              {authLoading ? (
-                <Loader className="animate-spin" size={18} />
-              ) : (
-                'Secure Login'
-              )}
+              {authLoading ? <Loader className="animate-spin" size={16} /> : 'Access Console'}
             </button>
           </form>
         </div>
@@ -343,13 +538,13 @@ function App() {
     );
   }
 
-  // 2. Render Authenticated Admin Dashboard Screen
+  // 2. Render Authenticated Admin Workspace
   return (
     <div className="portal-layout">
       {/* Sidebar Navigation */}
       <aside className="sidebar">
         <div className="sidebar-brand">
-          KisanKart <span style={{ fontSize: '0.9rem', color: 'var(--primary-glare)' }}>Admin</span>
+          KisanKart <span style={{ fontSize: '0.9rem', color: 'var(--primary-accent)' }}>Admin</span>
         </div>
         <ul className="sidebar-menu">
           <li className={`sidebar-item ${activeTab === 'dashboard' ? 'active' : ''}`}>
@@ -357,14 +552,34 @@ function App() {
               <LayoutDashboard size={20} /> Dashboard
             </a>
           </li>
+          <li className={`sidebar-item ${activeTab === 'users' ? 'active' : ''}`}>
+            <a href="#users" onClick={() => setActiveTab('users')}>
+              <Users size={20} /> Users
+            </a>
+          </li>
+          <li className={`sidebar-item ${activeTab === 'sellers' ? 'active' : ''}`}>
+            <a href="#sellers" onClick={() => setActiveTab('sellers')}>
+              <Store size={20} /> Sellers
+            </a>
+          </li>
           <li className={`sidebar-item ${activeTab === 'categories' ? 'active' : ''}`}>
             <a href="#categories" onClick={() => setActiveTab('categories')}>
-              <Store size={20} /> Categories
+              <PlusCircle size={20} /> Categories
             </a>
           </li>
           <li className={`sidebar-item ${activeTab === 'products' ? 'active' : ''}`}>
             <a href="#products" onClick={() => setActiveTab('products')}>
-              <Package size={20} /> Products Catalog
+              <Package size={20} /> Products
+            </a>
+          </li>
+          <li className={`sidebar-item ${activeTab === 'orders' ? 'active' : ''}`}>
+            <a href="#orders" onClick={() => setActiveTab('orders')}>
+              <FileText size={20} /> Orders
+            </a>
+          </li>
+          <li className={`sidebar-item ${activeTab === 'inventory' ? 'active' : ''}`}>
+            <a href="#inventory" onClick={() => setActiveTab('inventory')}>
+              <ShoppingBag size={20} /> Inventory
             </a>
           </li>
         </ul>
@@ -376,19 +591,14 @@ function App() {
         </div>
       </aside>
 
-      {/* Main Panel */}
+      {/* Main Content Workspace */}
       <main className="main-content">
         <header className="header">
           <div>
-            <h1 style={{ fontSize: '1.75rem', fontWeight: 700 }}>Platform Administrator</h1>
+            <h1 style={{ fontSize: '1.75rem', fontWeight: 700 }}>Platform Supervisor Control</h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-              Logged in as: {userProfile.email}
+              Logged in: {userProfile.email}
             </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <span className="badge badge-info" style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-              System Status: Optimal
-            </span>
           </div>
         </header>
 
@@ -398,56 +608,129 @@ function App() {
           </div>
         )}
 
-        {/* Dashboard Panel */}
-        {activeTab === 'dashboard' && (
+        {loadingPlatform && (
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}>
+            <Loader className="animate-spin" size={32} style={{ color: 'var(--primary-accent)' }} />
+          </div>
+        )}
+
+        {/* ==========================================
+            TAB: DASHBOARD
+            ========================================== */}
+        {activeTab === 'dashboard' && dashboardStats && (
           <div>
-            <div className="grid-3">
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.5rem', marginBottom: '2.5rem' }}>
               <div className="glass-card">
-                <span style={{ color: 'var(--text-secondary)' }}>System Categories</span>
-                <div className="stat-value">{categories.length}</div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>Active marketplace departments</span>
-              </div>
-
-              <div className="glass-card">
-                <span style={{ color: 'var(--text-secondary)' }}>Marketplace Products</span>
-                <div className="stat-value">{products.length}</div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>Seeded products listed</span>
-              </div>
-
-              <div className="glass-card">
-                <span style={{ color: 'var(--text-secondary)' }}>Inventory Storage</span>
-                <div className="stat-value">
-                  {inventory.reduce((sum, item) => sum + item.stock, 0)} units
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                  <span>Total Platform Users</span>
+                  <Users size={20} style={{ color: 'var(--primary-accent)' }} />
                 </div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>Total global stock count</span>
+                <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>{dashboardStats.totalUsers}</div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Farmers: {dashboardStats.totalFarmers} | Sellers: {dashboardStats.totalSellers}</span>
+              </div>
+
+              <div className="glass-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                  <span>Total Products</span>
+                  <Package size={20} style={{ color: 'var(--primary-accent)' }} />
+                </div>
+                <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>{dashboardStats.totalProducts}</div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>Active Products: {dashboardStats.activeProducts}</span>
+              </div>
+
+              <div className="glass-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                  <span>Total Orders Logged</span>
+                  <FileText size={20} style={{ color: 'var(--text-warning)' }} />
+                </div>
+                <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>{dashboardStats.totalOrders}</div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Pending: {dashboardStats.orderStats.PENDING} | Delivered: {dashboardStats.orderStats.DELIVERED}</span>
+              </div>
+
+              <div className="glass-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                  <span>Stock Units</span>
+                  <ShoppingBag size={20} style={{ color: 'var(--text-danger)' }} />
+                </div>
+                <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>{dashboardStats.totalInventoryUnits}</div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-danger)' }}>Low Stock: {dashboardStats.lowStockProducts} | Out of stock: {dashboardStats.outOfStockProducts}</span>
               </div>
             </div>
 
-            {/* Quick overview of all products and sellers */}
             <div className="glass-card">
-              <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem' }}>Global Stock Auditing</h2>
+              <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem' }}>Active Order Queue Overview</h2>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem' }}>
+                {Object.keys(dashboardStats.orderStats).map((status) => (
+                  <div key={status} style={{ padding: '1rem', border: '1px solid var(--border-color)', borderRadius: '8px', flex: 1, minWidth: '130px', textAlign: 'center' }}>
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{status}</div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: 'bold', marginTop: '0.25rem' }}>{dashboardStats.orderStats[status]}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ==========================================
+            TAB: USERS
+            ========================================== */}
+        {activeTab === 'users' && (
+          <div>
+            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
+              <input 
+                type="text" 
+                className="form-control" 
+                placeholder="Search user email or profile name..." 
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+              />
+              <select className="form-control" style={{ width: '200px' }} value={userRoleFilter} onChange={(e) => setUserRoleFilter(e.target.value)}>
+                <option value="">All Roles</option>
+                <option value="FARMER">FARMERS</option>
+                <option value="SELLER">SELLERS</option>
+                <option value="ADMIN">ADMINS</option>
+              </select>
+            </div>
+
+            <div className="glass-card">
               <div className="table-container">
                 <table>
                   <thead>
                     <tr>
-                      <th>Product Name</th>
-                      <th>Brand</th>
-                      <th>Price</th>
-                      <th>Stock Quantity</th>
-                      <th>Availability</th>
+                      <th>User ID</th>
+                      <th>Email Address</th>
+                      <th>Role</th>
+                      <th>Details</th>
+                      <th>Account Status</th>
+                      <th>Safety Toggle</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {inventory.map(item => (
-                      <tr key={item.id}>
-                        <td style={{ fontWeight: 500 }}>{item.product?.name}</td>
-                        <td>{item.product?.brand}</td>
-                        <td>₹{item.product?.price}</td>
-                        <td>{item.stock} units</td>
+                    {users.map(u => (
+                      <tr key={u.id}>
+                        <td>#{u.id}</td>
+                        <td style={{ fontWeight: 500 }}>{u.email}</td>
+                        <td><span className="badge badge-success">{u.role}</span></td>
                         <td>
-                          <span className={`badge ${item.product?.availability ? 'badge-success' : 'badge-danger'}`}>
-                            {item.product?.availability ? 'In Stock' : 'Out of Stock'}
+                          {u.role === 'FARMER' ? (
+                            <div>Name: {u.farmerProfile?.name} | Phone: {u.farmerProfile?.phoneNumber}</div>
+                          ) : u.role === 'SELLER' ? (
+                            <div>Business: {u.sellerProfile?.businessName} | Verify: {u.sellerProfile?.verificationStatus}</div>
+                          ) : 'Platform Administrator'}
+                        </td>
+                        <td>
+                          <span style={{ color: u.isActive ? 'var(--text-success)' : 'var(--text-danger)', fontWeight: 'bold' }}>
+                            {u.isActive ? 'Active' : 'Blocked / Deactivated'}
                           </span>
+                        </td>
+                        <td>
+                          <button 
+                            className={`btn ${u.isActive ? 'btn-secondary' : 'btn-primary'}`} 
+                            style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
+                            onClick={() => handleUserStatusToggle(u.id, u.isActive)}
+                          >
+                            {u.isActive ? 'Deactivate' : 'Reactivate'}
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -458,68 +741,59 @@ function App() {
           </div>
         )}
 
-        {/* Categories Management Panel */}
-        {activeTab === 'categories' && (
+        {/* ==========================================
+            TAB: SELLERS
+            ========================================== */}
+        {activeTab === 'sellers' && (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-              <h2 style={{ fontSize: '1.25rem' }}>Category Settings</h2>
-              <button className="btn btn-primary" onClick={() => { setEditingCategory(null); setCatName(''); setCatDesc(''); setIsCatModalOpen(true); }}>
-                <PlusCircle size={18} /> Add Category
-              </button>
+            <div style={{ marginBottom: '1.5rem' }}>
+              <input 
+                type="text" 
+                className="form-control" 
+                placeholder="Search sellers business name or account email..." 
+                value={sellerSearch}
+                onChange={(e) => setSellerSearch(e.target.value)}
+              />
             </div>
-
-            {isCatModalOpen && (
-              <div style={{ 
-                position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, 
-                backgroundColor: 'rgba(0,0,0,0.7)', display: 'flex', 
-                justifyContent: 'center', alignItems: 'center', zIndex: 100
-              }}>
-                <div className="glass-card" style={{ width: '100%', maxWidth: '480px' }}>
-                  <h3 style={{ fontSize: '1.25rem', marginBottom: '1.5rem' }}>
-                    {editingCategory ? 'Edit Category Parameters' : 'Add Category'}
-                  </h3>
-                  <form onSubmit={handleCategorySubmit}>
-                    <div className="form-group">
-                      <label className="form-label">Category Name</label>
-                      <input type="text" className="form-control" value={catName} onChange={e => setCatName(e.target.value)} placeholder="e.g. Bio-fertilizers" required />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Description</label>
-                      <textarea className="form-control" style={{ minHeight: '80px' }} value={catDesc} onChange={e => setCatDesc(e.target.value)} placeholder="Category descriptions..." />
-                    </div>
-                    <div style={{ display: 'flex', gap: '1rem', marginTop: '1.5rem', justifyContent: 'flex-end' }}>
-                      <button type="button" className="btn btn-secondary" onClick={() => setIsCatModalOpen(false)}>Cancel</button>
-                      <button type="submit" className="btn btn-primary">Save Category</button>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            )}
 
             <div className="glass-card">
               <div className="table-container">
                 <table>
                   <thead>
                     <tr>
-                      <th>Category Name</th>
-                      <th>Description</th>
-                      <th>Subcategories Count</th>
+                      <th>Seller ID</th>
+                      <th>Business Details</th>
+                      <th>Registered Email</th>
+                      <th>Address</th>
+                      <th>Documents Verification</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {categories.map(c => (
-                      <tr key={c.id}>
-                        <td style={{ fontWeight: 500 }}>{c.name}</td>
-                        <td>{c.description || 'No description'}</td>
-                        <td>{c.subcategories?.length || 0} subcategories</td>
+                    {sellers.map(s => (
+                      <tr key={s.id}>
+                        <td>#{s.id}</td>
+                        <td style={{ fontWeight: 500 }}>
+                          <div>{s.businessName}</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Phone: {s.phoneNumber}</div>
+                        </td>
+                        <td>{s.user.email}</td>
+                        <td>{s.address}</td>
+                        <td>
+                          <span className={`badge ${s.verificationStatus === 'APPROVED' ? 'badge-success' : s.verificationStatus === 'REJECTED' ? 'badge-danger' : 'badge-warning'}`}>
+                            {s.verificationStatus}
+                          </span>
+                        </td>
                         <td>
                           <div style={{ display: 'flex', gap: '0.5rem' }}>
-                            <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px' }} onClick={() => handleEditCatClick(c)}>
-                              <Edit size={14} />
+                            <button className="btn btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', display: 'flex', gap: '0.25rem' }} onClick={() => handleViewSellerDetails(s)}>
+                              <Eye size={12} /> View
                             </button>
-                            <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px', color: 'var(--text-danger)' }} onClick={() => handleDeleteCategory(c.id)}>
-                              <Trash2 size={14} />
+                            <button className="btn btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => handleSellerStatusToggle(s.id, 'APPROVED')}>
+                              Approve
+                            </button>
+                            <button className="btn btn-danger" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', backgroundColor: 'var(--text-danger)' }} onClick={() => handleSellerStatusToggle(s.id, 'REJECTED')}>
+                              Reject
                             </button>
                           </div>
                         </td>
@@ -529,43 +803,374 @@ function App() {
                 </table>
               </div>
             </div>
+
+            {/* Seller detail modal */}
+            {selectedSeller && (
+              <div className="modal-backdrop" style={{ display: 'flex' }}>
+                <div className="modal-content" style={{ maxWidth: '800px', width: '90%' }}>
+                  <div className="modal-header">
+                    <h2>{selectedSeller.businessName} — Seller Summary</h2>
+                    <button style={{ background: 'none', border: 'none', color: '#fff', fontSize: '1.5rem', cursor: 'pointer' }} onClick={() => setSelectedSeller(null)}>&times;</button>
+                  </div>
+                  <div className="modal-body">
+                    {loadingSellerDetails ? (
+                      <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}>
+                        <Loader className="animate-spin" size={24} style={{ color: 'var(--primary-accent)' }} />
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
+                        <div>
+                          <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem' }}>Contact Info</h3>
+                          <p><strong>Email:</strong> {selectedSeller.user.email}</p>
+                          <p><strong>Phone:</strong> {selectedSeller.phoneNumber}</p>
+                          <p><strong>Registered Address:</strong> {selectedSeller.address}</p>
+                          <p><strong>GSTIN:</strong> {selectedSeller.gstin || 'None supplied'}</p>
+                          <p><strong>PAN:</strong> {selectedSeller.pan || 'None supplied'}</p>
+                          <p><strong>Verification Status:</strong> {selectedSeller.verificationStatus}</p>
+                        </div>
+
+                        <div>
+                          <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem' }}>Products Offered ({sellerProducts.length})</h3>
+                          <div style={{ maxHeight: '150px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '0.5rem' }}>
+                            {sellerProducts.map(p => (
+                              <div key={p.id} style={{ fontSize: '0.85rem', marginBottom: '0.25rem' }}>
+                                - {p.name} (Price: ₹{p.price} | Stock: {p.inventory?.stock} | Status: {p.status})
+                              </div>
+                            ))}
+                          </div>
+
+                          <h3 style={{ fontSize: '1rem', marginTop: '1rem', marginBottom: '0.5rem' }}>Customer Orders ({sellerOrders.length})</h3>
+                          <div style={{ maxHeight: '150px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '0.5rem' }}>
+                            {sellerOrders.map(o => (
+                              <div key={o.id} style={{ fontSize: '0.85rem', marginBottom: '0.25rem' }}>
+                                - Order #{o.id} (Status: {o.status} | Buyer: {o.user?.farmerProfile?.name})
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Platform Products Catalog Tab */}
+        {/* ==========================================
+            TAB: CATEGORIES
+            ========================================== */}
+        {activeTab === 'categories' && (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1.5rem' }}>
+              <button className="btn btn-primary" onClick={() => { setEditingCategory(null); setCatName(''); setCatDesc(''); setIsCatModalOpen(true); }}>
+                <PlusCircle size={16} /> Create Category
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.5rem' }}>
+              {categories.map(cat => (
+                <div key={cat.id} className="glass-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem', marginBottom: '1rem' }}>
+                    <h3 style={{ fontSize: '1.1rem', fontWeight: 600 }}>{cat.name}</h3>
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                      <button className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem' }} onClick={() => { setEditingCategory(cat); setCatName(cat.name); setCatDesc(cat.description || ''); setIsCatModalOpen(true); }}>
+                        Edit
+                      </button>
+                      <button className="btn btn-primary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem' }} onClick={() => { setSelectedParentCatId(cat.id); setIsSubModalOpen(true); }}>
+                        + Sub
+                      </button>
+                    </div>
+                  </div>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1rem' }}>{cat.description || 'No description provided.'}</p>
+                  
+                  <h4 style={{ fontSize: '0.9rem', color: 'var(--primary-accent)', marginBottom: '0.5rem' }}>Subcategories</h4>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    {cat.subcategories && cat.subcategories.map(sub => (
+                      <span key={sub.id} style={{ backgroundColor: '#1f2937', color: '#ffffff', border: '1px solid var(--border-color)', padding: '0.25rem 0.6rem', borderRadius: '20px', fontSize: '0.8rem' }}>
+                        {sub.name}
+                      </span>
+                    ))}
+                    {(!cat.subcategories || cat.subcategories.length === 0) && (
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>No subcategories registered</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Category creation modal */}
+            {isCatModalOpen && (
+              <div className="modal-backdrop" style={{ display: 'flex' }}>
+                <form className="modal-content" style={{ maxWidth: '450px' }} onSubmit={handleCategorySubmit}>
+                  <div className="modal-header">
+                    <h2>{editingCategory ? 'Modify Category' : 'Create New Category'}</h2>
+                    <button type="button" style={{ background: 'none', border: 'none', color: '#fff', fontSize: '1.5rem', cursor: 'pointer' }} onClick={() => setIsCatModalOpen(false)}>&times;</button>
+                  </div>
+                  <div className="modal-body">
+                    <div className="form-group">
+                      <label className="form-label">Category Name</label>
+                      <input type="text" className="form-control" value={catName} onChange={(e) => setCatName(e.target.value)} required />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Description</label>
+                      <textarea className="form-control" style={{ minHeight: '80px' }} value={catDesc} onChange={(e) => setCatDesc(e.target.value)} />
+                    </div>
+                  </div>
+                  <div className="modal-footer">
+                    <button type="submit" className="btn btn-primary">Save Category</button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* Subcategory creation modal */}
+            {isSubModalOpen && (
+              <div className="modal-backdrop" style={{ display: 'flex' }}>
+                <form className="modal-content" style={{ maxWidth: '450px' }} onSubmit={handleSubcategorySubmit}>
+                  <div className="modal-header">
+                    <h2>Create Subcategory</h2>
+                    <button type="button" style={{ background: 'none', border: 'none', color: '#fff', fontSize: '1.5rem', cursor: 'pointer' }} onClick={() => setIsSubModalOpen(false)}>&times;</button>
+                  </div>
+                  <div className="modal-body">
+                    <div className="form-group">
+                      <label className="form-label">Subcategory Name</label>
+                      <input type="text" className="form-control" value={subName} onChange={(e) => setSubName(e.target.value)} required />
+                    </div>
+                  </div>
+                  <div className="modal-footer">
+                    <button type="submit" className="btn btn-primary">Save Subcategory</button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==========================================
+            TAB: PRODUCTS
+            ========================================== */}
         {activeTab === 'products' && (
           <div>
-            <h2 style={{ fontSize: '1.25rem', marginBottom: '1.5rem' }}>Global Products Catalog</h2>
+            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
+              <input 
+                type="text" 
+                className="form-control" 
+                placeholder="Search products by title or brand..." 
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+              />
+              <select className="form-control" style={{ width: '200px' }} value={productStatusFilter} onChange={(e) => setProductStatusFilter(e.target.value)}>
+                <option value="">All Statuses</option>
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="INACTIVE">INACTIVE</option>
+              </select>
+            </div>
+
             <div className="glass-card">
               <div className="table-container">
                 <table>
                   <thead>
                     <tr>
+                      <th>Product ID</th>
                       <th>Product Name</th>
                       <th>Brand</th>
-                      <th>Price</th>
-                      <th>Seller Account</th>
-                      <th>Subcategory Path</th>
-                      <th>Actions</th>
+                      <th>Selling Price</th>
+                      <th>Inventory Stock</th>
+                      <th>Category</th>
+                      <th>Seller</th>
+                      <th>Moderation</th>
+                      <th>Status Switch</th>
                     </tr>
                   </thead>
                   <tbody>
                     {products.map(p => (
                       <tr key={p.id}>
+                        <td>#{p.id}</td>
                         <td style={{ fontWeight: 500 }}>{p.name}</td>
                         <td>{p.brand}</td>
-                        <td>₹{p.price}</td>
-                        <td style={{ fontWeight: 500, color: 'var(--primary-glare)' }}>{p.seller?.businessName}</td>
-                        <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                          {p.subcategory?.category?.name} &rarr; {p.subcategory?.name}
+                        <td style={{ fontWeight: 'bold' }}>₹{p.discountPrice ?? p.price}</td>
+                        <td>{p.inventory?.stock} units</td>
+                        <td>{p.subcategory?.category?.name} &rarr; {p.subcategory?.name}</td>
+                        <td>{p.seller?.businessName}</td>
+                        <td>
+                          <span className={`badge ${p.status === 'ACTIVE' ? 'badge-success' : 'badge-danger'}`}>
+                            {p.status}
+                          </span>
                         </td>
                         <td>
-                          <button className="btn btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', color: 'var(--text-danger)', display: 'flex', gap: '0.25rem' }} onClick={() => handleDeactivateProduct(p.id)}>
-                            <Trash2 size={12} /> Moderate Deactivate
+                          <button 
+                            className={`btn ${p.status === 'ACTIVE' ? 'btn-secondary' : 'btn-primary'}`} 
+                            style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
+                            onClick={() => handleProductStatusToggle(p.id, p.status)}
+                          >
+                            {p.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                           </button>
                         </td>
                       </tr>
                     ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ==========================================
+            TAB: ORDERS
+            ========================================== */}
+        {activeTab === 'orders' && (
+          <div>
+            <div style={{ marginBottom: '1.5rem' }}>
+              <select className="form-control" style={{ width: '200px' }} value={orderStatusFilter} onChange={(e) => setOrderStatusFilter(e.target.value)}>
+                <option value="">All Statuses</option>
+                <option value="PENDING">PENDING</option>
+                <option value="CONFIRMED">CONFIRMED</option>
+                <option value="PROCESSING">PROCESSING</option>
+                <option value="SHIPPED">SHIPPED</option>
+                <option value="DELIVERED">DELIVERED</option>
+                <option value="CANCELLED">CANCELLED</option>
+              </select>
+            </div>
+
+            <div className="glass-card">
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Order ID</th>
+                      <th>Order Date</th>
+                      <th>Customer Profile</th>
+                      <th>Items Ordered</th>
+                      <th>Grand Total</th>
+                      <th>Payment Status</th>
+                      <th>Order Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orders.map(o => (
+                      <tr key={o.id}>
+                        <td style={{ fontWeight: 500 }}>Order #{o.id}</td>
+                        <td>{new Date(o.createdAt).toLocaleDateString()}</td>
+                        <td>
+                          <div>{o.user?.farmerProfile?.name || 'Farmer Client'}</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{o.user.email}</div>
+                        </td>
+                        <td>
+                          {o.items.map(item => (
+                            <div key={item.id} style={{ fontSize: '0.85rem' }}>
+                              - {item.product.name} (x{item.quantity})
+                            </div>
+                          ))}
+                        </td>
+                        <td style={{ fontWeight: 'bold', color: 'var(--primary-accent)' }}>₹{o.totalAmount}</td>
+                        <td><span className="badge badge-success">{o.paymentStatus}</span></td>
+                        <td><span className="badge badge-success">{o.status}</span></td>
+                        <td>
+                          <button className="btn btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', display: 'flex', gap: '0.25rem' }} onClick={() => setSelectedOrder(o)}>
+                            <Eye size={12} /> View Full
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Order details modal */}
+            {selectedOrder && (
+              <div className="modal-backdrop" style={{ display: 'flex' }}>
+                <div className="modal-content" style={{ maxWidth: '600px' }}>
+                  <div className="modal-header">
+                    <h2>Order Summary #{selectedOrder.id}</h2>
+                    <button style={{ background: 'none', border: 'none', color: '#fff', fontSize: '1.5rem', cursor: 'pointer' }} onClick={() => setSelectedOrder(null)}>&times;</button>
+                  </div>
+                  <div className="modal-body">
+                    <p><strong>Customer Name:</strong> {selectedOrder.user?.farmerProfile?.name}</p>
+                    <p><strong>Contact Email:</strong> {selectedOrder.user.email}</p>
+                    <p><strong>Contact Phone:</strong> {selectedOrder.user?.farmerProfile?.phoneNumber}</p>
+                    <p><strong>Delivery Coordinates:</strong> {selectedOrder.user?.addresses?.[0] ? `${selectedOrder.user.addresses[0].street}, ${selectedOrder.user.addresses[0].city}` : 'No address coordinates profile'}</p>
+                    <p><strong>Payment Status:</strong> {selectedOrder.paymentStatus}</p>
+                    <p><strong>Order status:</strong> {selectedOrder.status}</p>
+
+                    <h3 style={{ fontSize: '1rem', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Ordered Products</h3>
+                    <div style={{ border: '1px solid var(--border-color)', borderRadius: '6px', padding: '0.5rem' }}>
+                      {selectedOrder.items.map(item => (
+                        <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', marginBottom: '0.25rem' }}>
+                          <span>{item.product.name} (x{item.quantity})</span>
+                          <span>₹{item.priceAtPurchase * item.quantity}</span>
+                        </div>
+                      ))}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border-color)', marginTop: '0.5rem', paddingTop: '0.5rem', fontWeight: 'bold' }}>
+                        <span>Grand Total:</span>
+                        <span>₹{selectedOrder.totalAmount}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==========================================
+            TAB: INVENTORY
+            ========================================== */}
+        {activeTab === 'inventory' && (
+          <div>
+            <div className="glass-card">
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Product</th>
+                      <th>Seller Profile</th>
+                      <th>Category</th>
+                      <th>Current Stock</th>
+                      <th>Status Pill</th>
+                      <th>Availability</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {inventory.map(item => {
+                      const isLow = item.stock > 0 && item.stock <= 10;
+                      const isOut = item.stock === 0;
+
+                      return (
+                        <tr key={item.id}>
+                          <td style={{ fontWeight: 500 }}>{item.product?.name}</td>
+                          <td>{item.product?.seller?.businessName}</td>
+                          <td>{item.product?.subcategory?.category?.name} &rarr; {item.product?.subcategory?.name}</td>
+                          <td>
+                            <span style={{ fontWeight: 'bold', color: isLow ? '#f59e0b' : isOut ? '#ef4444' : 'inherit' }}>
+                              {item.stock} {item.product?.unit}s
+                            </span>
+                          </td>
+                          <td>
+                            {isOut ? (
+                              <span className="badge badge-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                                <XCircle size={10} /> OUT OF STOCK
+                              </span>
+                            ) : isLow ? (
+                              <span className="badge badge-warning" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', backgroundColor: '#f59e0b', borderColor: '#f59e0b' }}>
+                                <AlertTriangle size={10} /> LOW STOCK
+                              </span>
+                            ) : (
+                              <span className="badge badge-success" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                                <CheckCircle size={10} /> IN STOCK
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <span style={{ color: item.product?.availability ? 'var(--text-success)' : 'var(--text-danger)', fontWeight: 'bold' }}>
+                              {item.product?.availability ? 'Available' : 'Unavailable'}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

@@ -69,6 +69,14 @@ function App() {
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [orders, setOrders] = useState<any[]>([]);
+  const [dashboardStats, setDashboardStats] = useState<any>({
+    totalProducts: 0,
+    activeProducts: 0,
+    totalInventory: 0,
+    lowStockProducts: 0,
+    totalOrders: 0,
+    pendingOrders: 0,
+  });
 
   // Add/Edit Product Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -171,6 +179,15 @@ function App() {
       if (ordJson.status === 'success') {
         setOrders(ordJson.data.orders);
       }
+
+      // 5. Fetch seller dashboard statistics
+      const dashRes = await fetch(`${API_BASE_URL}/seller/dashboard`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const dashJson = await dashRes.json();
+      if (dashJson.status === 'success') {
+        setDashboardStats(dashJson.data.statistics);
+      }
     } catch (err) {
       console.error('Failed to load catalog:', err);
       setCatalogError('Could not fetch products/inventory. The backend server might be offline.');
@@ -209,6 +226,14 @@ function App() {
     setProducts([]);
     setInventory([]);
     setOrders([]);
+    setDashboardStats({
+      totalProducts: 0,
+      activeProducts: 0,
+      totalInventory: 0,
+      lowStockProducts: 0,
+      totalOrders: 0,
+      pendingOrders: 0,
+    });
   };
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
@@ -630,13 +655,15 @@ function App() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.5rem', marginBottom: '2.5rem' }}>
               <div className="glass-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
-                  <span>Seeded Products</span>
+                  <span>My Products</span>
                   <Package size={20} style={{ color: 'var(--primary-accent)' }} />
                 </div>
                 <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>
-                  {products.length}
+                  {dashboardStats.totalProducts}
                 </div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Catalog items stored</span>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>
+                  Active Catalog Items: {dashboardStats.activeProducts}
+                </span>
               </div>
 
               <div className="glass-card">
@@ -645,9 +672,24 @@ function App() {
                   <ShoppingBag size={20} style={{ color: 'var(--text-warning)' }} />
                 </div>
                 <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>
-                  {inventory.reduce((sum, item) => sum + item.stock, 0)} units
+                  {dashboardStats.totalInventory} units
                 </div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-success)' }}>Total items on shelf</span>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-danger)' }}>
+                  Low Stock alerts: {dashboardStats.lowStockProducts}
+                </span>
+              </div>
+
+              <div className="glass-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                  <span>Customer Orders</span>
+                  <ShoppingBag size={20} style={{ color: 'var(--primary-accent)' }} />
+                </div>
+                <div style={{ fontSize: '2rem', fontWeight: 700, margin: '0.5rem 0' }}>
+                  {dashboardStats.totalOrders}
+                </div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-warning)' }}>
+                  Pending Orders: {dashboardStats.pendingOrders}
+                </span>
               </div>
             </div>
 
