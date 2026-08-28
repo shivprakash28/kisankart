@@ -136,6 +136,15 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    // 4. Verify account is active
+    if (!user.isActive) {
+      res.status(403).json({
+        status: 'error',
+        message: 'Your account has been deactivated. Please contact platform administration.',
+      });
+      return;
+    }
+
     // 4. Generate JWT
     const token = jwt.sign(
       {
