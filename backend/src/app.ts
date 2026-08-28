@@ -14,11 +14,19 @@ const app = express();
 
 // Configure middleware
 app.use(cors({
-  origin: [
-    process.env.SELLER_PORTAL_URL || 'http://localhost:5173',
-    process.env.ADMIN_PORTAL_URL || 'http://localhost:5174',
-    process.env.FARMER_APP_URL || 'http://localhost:19006'
-  ],
+  origin: (origin, callback) => {
+    const allowedOrigins = [
+      'http://localhost:5173', // Seller Portal
+      'http://localhost:5174', // Admin Portal
+      'http://localhost:8081'  // Farmer Web
+    ];
+
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
   credentials: true,
 }));
 
