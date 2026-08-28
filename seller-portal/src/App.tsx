@@ -68,6 +68,7 @@ function App() {
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [orders, setOrders] = useState<any[]>([]);
 
   // Add/Edit Product Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -161,11 +162,42 @@ function App() {
       if (invJson.status === 'success') {
         setInventory(invJson.data.inventory);
       }
+
+      // 4. Fetch seller orders
+      const ordRes = await fetch(`${API_BASE_URL}/seller/orders`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const ordJson = await ordRes.json();
+      if (ordJson.status === 'success') {
+        setOrders(ordJson.data.orders);
+      }
     } catch (err) {
       console.error('Failed to load catalog:', err);
       setCatalogError('Could not fetch products/inventory. The backend server might be offline.');
     } finally {
       setLoadingCatalog(false);
+    }
+  };
+
+  const handleUpdateStatus = async (orderId: number, status: string) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/seller/orders/${orderId}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ status }),
+      });
+      if (response.ok) {
+        alert('Order status updated successfully.');
+        fetchCatalog();
+      } else {
+        const json = await response.json();
+        alert(json.message || 'Failed to update order status');
+      }
+    } catch (err) {
+      console.error('Update status failed:', err);
     }
   };
 
@@ -176,6 +208,7 @@ function App() {
     setAuthError(null);
     setProducts([]);
     setInventory([]);
+    setOrders([]);
   };
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
@@ -552,6 +585,11 @@ function App() {
               <ShoppingBag size={20} /> Inventory
             </a>
           </li>
+          <li className={`sidebar-item ${activeTab === 'orders' ? 'active' : ''}`}>
+            <a href="#orders" onClick={() => setActiveTab('orders')}>
+              <ShoppingBag size={20} /> Orders
+            </a>
+          </li>
         </ul>
 
         <div style={{ marginTop: 'auto', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
@@ -859,6 +897,82 @@ function App() {
                         </td>
                       </tr>
                     ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Orders Tab */}
+        {activeTab === 'orders' && (
+          <div>
+            <h2 style={{ fontSize: '1.25rem', marginBottom: '1.5rem' }}>Customer Orders</h2>
+            <div className="glass-card">
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Order ID</th>
+                      <th>Date</th>
+                      <th>Customer Details</th>
+                      <th>Ordered Items</th>
+                      <th>Total Amount</th>
+                      <th>Current Status</th>
+                      <th>Update Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orders.map(order => (
+                      <tr key={order.id}>
+                        <td style={{ fontWeight: 500 }}>Order #{order.id}</td>
+                        <td>{new Date(order.createdAt).toLocaleDateString()}</td>
+                        <td>
+                          <div><strong>Name:</strong> {order.user?.farmerProfile?.name}</div>
+                          <div><strong>Phone:</strong> {order.user?.farmerProfile?.phoneNumber}</div>
+                          <div>
+                            <strong>Address:</strong> {order.user?.addresses?.[0] 
+                              ? `${order.user.addresses[0].street}, ${order.user.addresses[0].city}` 
+                              : 'Default Profile Address'}
+                          </div>
+                        </td>
+                        <td>
+                          {order.items.map((item: any) => (
+                            <div key={item.id} style={{ fontSize: '0.85rem' }}>
+                              - {item.product.name} (x{item.quantity})
+                            </div>
+                          ))}
+                        </td>
+                        <td style={{ fontWeight: 'bold', color: 'var(--primary-accent)' }}>
+                          ₹{order.items.reduce((sum: number, item: any) => sum + (item.priceAtPurchase * item.quantity), 0)}
+                        </td>
+                        <td>
+                          <span className="badge badge-success">{order.status}</span>
+                        </td>
+                        <td>
+                          <select 
+                            className="form-control" 
+                            style={{ padding: '0.25rem 0.5rem', width: '130px', fontSize: '0.85rem' }}
+                            value={order.status}
+                            onChange={(e) => handleUpdateStatus(order.id, e.target.value)}
+                          >
+                            <option value="PENDING">PENDING</option>
+                            <option value="CONFIRMED">CONFIRMED</option>
+                            <option value="PROCESSING">PROCESSING</option>
+                            <option value="SHIPPED">SHIPPED</option>
+                            <option value="DELIVERED">DELIVERED</option>
+                            <option value="CANCELLED">CANCELLED</option>
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                    {orders.length === 0 && (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+                          No customer orders recorded for your products.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
