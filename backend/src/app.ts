@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import healthRoutes from './routes/health.routes';
 import authRoutes from './routes/auth.routes';
+import catalogRoutes from './routes/catalog.routes';
 
 // Load environment variables
 dotenv.config();
@@ -24,6 +25,7 @@ app.use(express.json());
 // Routes
 app.use('/api', healthRoutes);
 app.use('/api', authRoutes);
+app.use('/api', catalogRoutes);
 
 // Wildcard 404 Route handler
 app.use((req: Request, res: Response) => {
