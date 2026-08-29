@@ -285,6 +285,9 @@ export default function App() {
   const [addrIsDefault, setAddrIsDefault] = useState(false);
   const [addressFormError, setAddressFormError] = useState<string | null>(null);
 
+  // Weather state
+  const [weather, setWeather] = useState<{ city: string; temp: number; icon: string } | null>(null);
+
   // Cart & Wishlist state
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [cartTotals, setCartTotals] = useState<any>({ subtotal: 0, discount: 0, total: 0 });
@@ -300,9 +303,71 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
+  const fetchWeatherForCoords = async (lat: number, lon: number, cityName?: string) => {
+    try {
+      // 1. Get City Name if not provided
+      let city = cityName;
+      if (!city) {
+        const geoRes = await fetch(`https://api.bigdatacloud.com/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
+        const geoJson = await geoRes.json();
+        city = geoJson.city || geoJson.locality || geoJson.principalSubdivision || 'Location';
+      }
+
+      // 2. Get Weather details from Open-Meteo
+      const weatherRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code`);
+      const weatherJson = await weatherRes.json();
+      const current = weatherJson.current;
+      if (current) {
+        const temp = Math.round(current.temperature_2m);
+        const code = current.weather_code;
+        let icon = '☀️';
+        if ([1, 2, 3].includes(code)) icon = '🌤️';
+        else if ([45, 48].includes(code)) icon = '🌫️';
+        else if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) icon = '🌧️';
+        else if ([71, 73, 75].includes(code)) icon = '❄️';
+        else if ([95, 96, 99].includes(code)) icon = '⛈️';
+
+        setWeather({ city: city || 'Location', temp, icon });
+      }
+    } catch (err) {
+      console.error('Failed to fetch weather for coords:', err);
+      setWeather(null);
+    }
+  };
+
+  const loadWeather = () => {
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          fetchWeatherForCoords(position.coords.latitude, position.coords.longitude);
+        },
+        async (error) => {
+          console.warn('Geolocation failed or denied, trying IP-based weather:', error.message);
+          // Fallback to IP-based location geocoding
+          try {
+            const ipRes = await fetch('https://ipapi.co/json/');
+            const ipJson = await ipRes.json();
+            if (ipJson.latitude && ipJson.longitude) {
+              fetchWeatherForCoords(ipJson.latitude, ipJson.longitude, ipJson.city);
+            } else {
+              setWeather(null);
+            }
+          } catch (ipErr) {
+            console.error('IP geocoding failed:', ipErr);
+            setWeather(null);
+          }
+        },
+        { timeout: 10000 }
+      );
+    } else {
+      setWeather(null);
+    }
+  };
+
   // Fetch categories on mount
   useEffect(() => {
     fetchCategories();
+    loadWeather();
   }, []);
 
   // Fetch products and active user status when authenticated
@@ -754,6 +819,8 @@ export default function App() {
     setCartItems([]);
     setWishlistItems([]);
     setOrders([]);
+    setAddresses([]);
+    setSelectedAddressId(null);
     setActiveScreen('list');
     setSelectedProductId(null);
     setSelectedProductDetails(null);
@@ -973,9 +1040,13 @@ export default function App() {
         </View>
 
         <View style={styles.headerRight}>
-          <View style={styles.weatherCard}>
-            <Text style={styles.weatherLabel}>Satara: 28°C ☀️</Text>
-          </View>
+          {weather && (
+            <View style={styles.weatherCard}>
+              <Text style={styles.weatherLabel}>
+                {weather.city}: {weather.temp}°C {weather.icon}
+              </Text>
+            </View>
+          )}
 
           <TouchableOpacity 
             style={[styles.navBtn, activeTab === 'wishlist' && styles.navBtnActive]} 
@@ -1860,15 +1931,10 @@ export default function App() {
               <View style={styles.avatarContainer}>
                 <Text style={{ fontSize: 32 }}>👤</Text>
               </View>
-              <Text style={styles.profileName}>{userProfile.farmerProfile?.name || 'Rajesh Kumar'}</Text>
+              <Text style={styles.profileName}>{userProfile.farmerProfile?.name || 'Farmer'}</Text>
               <Text style={styles.profileText}>📧 Email: {userProfile.email}</Text>
-              <Text style={styles.profileText}>📞 Phone: {userProfile.farmerProfile?.phoneNumber || 'None supplied'}</Text>
-              
-              {userProfile.addresses && userProfile.addresses.length > 0 ? (
-                <Text style={styles.profileText}>📍 Address: {userProfile.addresses[0].street}, {userProfile.addresses[0].city}, {userProfile.addresses[0].state}</Text>
-              ) : (
-                <Text style={styles.profileText}>📍 Address: satara, maharashtra</Text>
-              )}
+              <Text style={styles.profileText}>📞 Phone: {userProfile.farmerProfile?.phoneNumber || 'Not provided'}</Text>
+              <Text style={styles.profileText}>📍 Address: Not provided</Text>
 
               <View style={{ width: '100%', gap: 12, marginTop: 24 }}>
                 <TouchableOpacity style={styles.profileActionBtn} onPress={() => { setActiveTab('orders'); setSelectedOrderDetails(null); }}>
