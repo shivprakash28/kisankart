@@ -50,12 +50,27 @@ interface WishlistItem {
   product: Product;
 }
 
+interface Address {
+  id: number;
+  fullName?: string;
+  mobileNumber?: string;
+  street: string;
+  street2?: string;
+  city: string;
+  district?: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  isDefault: boolean;
+}
+
 interface Order {
   id: number;
   totalAmount: number;
   status: string;
   paymentStatus: string;
   createdAt: string;
+  address?: Address;
   items: {
     id: number;
     productId: number;
@@ -251,6 +266,25 @@ export default function App() {
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
 
+  // Address-related states
+  const [addresses, setAddresses] = useState<any[]>([]);
+  const [loadingAddresses, setLoadingAddresses] = useState(false);
+  const [selectedAddressId, setSelectedAddressId] = useState<number | null>(null);
+  
+  const [showAddressForm, setShowAddressForm] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState<number | null>(null);
+  
+  const [addrFullName, setAddrFullName] = useState('');
+  const [addrMobileNumber, setAddrMobileNumber] = useState('');
+  const [addrStreet, setAddrStreet] = useState('');
+  const [addrStreet2, setAddrStreet2] = useState('');
+  const [addrCity, setAddrCity] = useState('');
+  const [addrDistrict, setAddrDistrict] = useState('');
+  const [addrState, setAddrState] = useState('');
+  const [addrPostalCode, setAddrPostalCode] = useState('');
+  const [addrIsDefault, setAddrIsDefault] = useState(false);
+  const [addressFormError, setAddressFormError] = useState<string | null>(null);
+
   // Cart & Wishlist state
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [cartTotals, setCartTotals] = useState<any>({ subtotal: 0, discount: 0, total: 0 });
@@ -278,6 +312,8 @@ export default function App() {
         fetchProducts();
       } else if (activeTab === 'cart' && activeScreen === 'list') {
         fetchCart();
+      } else if (activeTab === 'cart' && activeScreen === 'checkout') {
+        fetchAddresses();
       } else if (activeTab === 'wishlist') {
         fetchWishlist();
       } else if (activeTab === 'orders' && !selectedOrderDetails) {
@@ -373,6 +409,166 @@ export default function App() {
     } catch (err) {
       console.error('Wishlist fetch failed:', err);
     }
+  };
+
+  const fetchAddresses = async () => {
+    if (!token) return;
+    setLoadingAddresses(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/addresses`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const json = await response.json();
+      if (json.status === 'success') {
+        const addrList = json.data.addresses || [];
+        setAddresses(addrList);
+        
+        // Auto-select default or first address if none is selected
+        const defaultAddr = addrList.find((a: any) => a.isDefault);
+        if (defaultAddr) {
+          setSelectedAddressId(defaultAddr.id);
+        } else if (addrList.length > 0) {
+          setSelectedAddressId(addrList[0].id);
+        } else {
+          setSelectedAddressId(null);
+        }
+      }
+    } catch (err) {
+      console.error('Addresses fetch failed:', err);
+    } finally {
+      setLoadingAddresses(false);
+    }
+  };
+
+  const handleSaveAddress = async () => {
+    if (!token) return;
+    
+    // Front-end Validations
+    if (!addrFullName.trim()) {
+      setAddressFormError('Full Name is required');
+      return;
+    }
+    if (!addrMobileNumber.trim() || !/^\d{10}$/.test(addrMobileNumber.trim())) {
+      setAddressFormError('Mobile Number must be exactly 10 digits');
+      return;
+    }
+    if (!addrStreet.trim()) {
+      setAddressFormError('Address Line 1 is required');
+      return;
+    }
+    if (!addrCity.trim()) {
+      setAddressFormError('Village / Town is required');
+      return;
+    }
+    if (!addrDistrict.trim()) {
+      setAddressFormError('District is required');
+      return;
+    }
+    if (!addrState.trim()) {
+      setAddressFormError('State is required');
+      return;
+    }
+    if (!addrPostalCode.trim() || !/^\d{6}$/.test(addrPostalCode.trim())) {
+      setAddressFormError('PIN Code must be exactly 6 digits');
+      return;
+    }
+
+    setAddressFormError(null);
+    const bodyData = {
+      fullName: addrFullName.trim(),
+      mobileNumber: addrMobileNumber.trim(),
+      street: addrStreet.trim(),
+      street2: addrStreet2.trim() || null,
+      city: addrCity.trim(),
+      district: addrDistrict.trim(),
+      state: addrState.trim(),
+      postalCode: addrPostalCode.trim(),
+      isDefault: addrIsDefault,
+    };
+
+    try {
+      const url = editingAddressId 
+        ? `${API_BASE_URL}/addresses/${editingAddressId}` 
+        : `${API_BASE_URL}/addresses`;
+      const method = editingAddressId ? 'PUT' : 'POST';
+
+      const response = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify(bodyData),
+      });
+
+      const json = await response.json();
+      if (response.ok) {
+        setShowAddressForm(false);
+        setEditingAddressId(null);
+        clearAddressForm();
+        await fetchAddresses();
+      } else {
+        setAddressFormError(json.message || 'Failed to save address.');
+      }
+    } catch (err) {
+      console.error('Save address failed:', err);
+      setAddressFormError('Server communication failure.');
+    }
+  };
+
+  const handleDeleteAddress = async (id: number) => {
+    if (!token) return;
+    try {
+      const response = await fetch(`${API_BASE_URL}/addresses/${id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (response.ok) {
+        if (selectedAddressId === id) {
+          setSelectedAddressId(null);
+        }
+        await fetchAddresses();
+      } else {
+        const json = await response.json();
+        Alert.alert('Error', json.message || 'Failed to delete address.');
+      }
+    } catch (err) {
+      console.error('Delete address failed:', err);
+    }
+  };
+
+  const clearAddressForm = () => {
+    setAddrFullName('');
+    setAddrMobileNumber('');
+    setAddrStreet('');
+    setAddrStreet2('');
+    setAddrCity('');
+    setAddrDistrict('');
+    setAddrState('');
+    setAddrPostalCode('');
+    setAddrIsDefault(false);
+    setAddressFormError(null);
+  };
+
+  const openAddAddressForm = () => {
+    clearAddressForm();
+    setEditingAddressId(null);
+    setShowAddressForm(true);
+  };
+
+  const openEditAddressForm = (addr: any) => {
+    setAddrFullName(addr.fullName || '');
+    setAddrMobileNumber(addr.mobileNumber || '');
+    setAddrStreet(addr.street || '');
+    setAddrStreet2(addr.street2 || '');
+    setAddrCity(addr.city || '');
+    setAddrDistrict(addr.district || '');
+    setAddrState(addr.state || '');
+    setAddrPostalCode(addr.postalCode || '');
+    setAddrIsDefault(!!addr.isDefault);
+    setAddressFormError(null);
+    setEditingAddressId(addr.id);
+    setShowAddressForm(true);
   };
 
   const fetchOrders = async () => {
@@ -526,6 +722,10 @@ export default function App() {
 
   const handlePlaceOrder = async () => {
     if (!token) return;
+    if (!selectedAddressId) {
+      Alert.alert('Delivery Address Required', 'Please select or add a delivery address first.');
+      return;
+    }
     try {
       const response = await fetch(`${API_BASE_URL}/orders`, {
         method: 'POST',
@@ -533,7 +733,7 @@ export default function App() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({}), // Uses backend default address
+        body: JSON.stringify({ addressId: selectedAddressId }),
       });
 
       const json = await response.json();
@@ -1297,15 +1497,171 @@ export default function App() {
                     {/* Left details */}
                     <View style={{ flex: 2 }}>
                       <Text style={styles.detailSectionTitle}>1. Delivery Location Address</Text>
-                      {userProfile.addresses && userProfile.addresses.length > 0 ? (
-                        <View style={styles.sellerCard}>
-                          <Text style={styles.sellerName}>{userProfile.farmerProfile?.name}</Text>
-                          <Text style={styles.sellerText}>📍 Street: {userProfile.addresses[0].street}</Text>
-                          <Text style={styles.sellerText}>📍 City: {userProfile.addresses[0].city}, {userProfile.addresses[0].state} - {userProfile.addresses[0].postalCode}</Text>
+                      {loadingAddresses ? (
+                        <ActivityIndicator size="small" color="#2d6a4f" style={{ marginVertical: 12 }} />
+                      ) : !showAddressForm ? (
+                        <View>
+                          {addresses.map((a) => (
+                            <TouchableOpacity 
+                              key={a.id} 
+                              style={[styles.addressCard, selectedAddressId === a.id && styles.addressCardActive]}
+                              onPress={() => setSelectedAddressId(a.id)}
+                            >
+                              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                                <Text style={styles.addressCardName}>{a.fullName}</Text>
+                                {a.isDefault && <Text style={styles.defaultBadge}>Default</Text>}
+                              </View>
+                              <Text style={styles.addressCardText}>📞 {a.mobileNumber}</Text>
+                              <Text style={styles.addressCardText}>{a.street}{a.street2 ? `, ${a.street2}` : ''}</Text>
+                              <Text style={styles.addressCardText}>{a.city}, {a.district || ''}, {a.state} - {a.postalCode}</Text>
+                              
+                              <View style={styles.addressActionRow}>
+                                <TouchableOpacity onPress={(e: any) => { e.stopPropagation(); openEditAddressForm(a); }}>
+                                  <Text style={styles.addressActionTextEdit}>✏️ Edit</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity onPress={(e: any) => { e.stopPropagation(); handleDeleteAddress(a.id); }}>
+                                  <Text style={styles.addressActionTextDelete}>🗑️ Delete</Text>
+                                </TouchableOpacity>
+                              </View>
+                            </TouchableOpacity>
+                          ))}
+
+                          {addresses.length === 0 && (
+                            <View style={styles.addressRequiredBox}>
+                              <Text style={styles.addressRequiredText}>
+                                ⚠️ No delivery address found. Please add an address to complete your checkout.
+                              </Text>
+                            </View>
+                          )}
+
+                          <TouchableOpacity style={styles.addAddressBtn} onPress={openAddAddressForm}>
+                            <Text style={styles.addAddressBtnText}>➕ Add New Delivery Address</Text>
+                          </TouchableOpacity>
                         </View>
                       ) : (
-                        <View style={styles.errorBox}>
-                          <Text style={styles.errorText}>No address details loaded. Placing order defaults address coordinates.</Text>
+                        // Address Addition / Modification Form
+                        <View style={styles.addressFormCard}>
+                          <Text style={styles.addressFormTitle}>
+                            {editingAddressId ? '✏️ Edit Delivery Address' : '➕ Add Delivery Address'}
+                          </Text>
+
+                          <View style={styles.addressInputGroup}>
+                            <Text style={styles.addressInputLabel}>Full Name *</Text>
+                            <TextInput 
+                              style={styles.addressInput} 
+                              placeholder="e.g. Ramesh Kumar" 
+                              placeholderTextColor="#9ca3af"
+                              value={addrFullName} 
+                              onChangeText={setAddrFullName} 
+                            />
+                          </View>
+
+                          <View style={styles.addressInputGroup}>
+                            <Text style={styles.addressInputLabel}>Mobile Number *</Text>
+                            <TextInput 
+                              style={styles.addressInput} 
+                              placeholder="10-digit mobile number (e.g. 9876543210)" 
+                              placeholderTextColor="#9ca3af"
+                              keyboardType="numeric"
+                              maxLength={10}
+                              value={addrMobileNumber} 
+                              onChangeText={setAddrMobileNumber} 
+                            />
+                          </View>
+
+                          <View style={styles.addressInputGroup}>
+                            <Text style={styles.addressInputLabel}>Address Line 1 *</Text>
+                            <TextInput 
+                              style={styles.addressInput} 
+                              placeholder="Flat, House no., Building, Company, Apartment" 
+                              placeholderTextColor="#9ca3af"
+                              value={addrStreet} 
+                              onChangeText={setAddrStreet} 
+                            />
+                          </View>
+
+                          <View style={styles.addressInputGroup}>
+                            <Text style={styles.addressInputLabel}>Address Line 2 (Optional)</Text>
+                            <TextInput 
+                              style={styles.addressInput} 
+                              placeholder="Area, Street, Sector, Landmark" 
+                              placeholderTextColor="#9ca3af"
+                              value={addrStreet2} 
+                              onChangeText={setAddrStreet2} 
+                            />
+                          </View>
+
+                          <View style={styles.addressFormRow}>
+                            <View style={styles.addressInputGroup}>
+                              <Text style={styles.addressInputLabel}>Village / Town / City *</Text>
+                              <TextInput 
+                                style={styles.addressInput} 
+                                placeholder="Village/City" 
+                                placeholderTextColor="#9ca3af"
+                                value={addrCity} 
+                                onChangeText={setAddrCity} 
+                              />
+                            </View>
+
+                            <View style={styles.addressInputGroup}>
+                              <Text style={styles.addressInputLabel}>District *</Text>
+                              <TextInput 
+                                style={styles.addressInput} 
+                                placeholder="District" 
+                                placeholderTextColor="#9ca3af"
+                                value={addrDistrict} 
+                                onChangeText={setAddrDistrict} 
+                              />
+                            </View>
+                          </View>
+
+                          <View style={styles.addressFormRow}>
+                            <View style={styles.addressInputGroup}>
+                              <Text style={styles.addressInputLabel}>State *</Text>
+                              <TextInput 
+                                style={styles.addressInput} 
+                                placeholder="State" 
+                                placeholderTextColor="#9ca3af"
+                                value={addrState} 
+                                onChangeText={setAddrState} 
+                              />
+                            </View>
+
+                            <View style={styles.addressInputGroup}>
+                              <Text style={styles.addressInputLabel}>PIN Code *</Text>
+                              <TextInput 
+                                style={styles.addressInput} 
+                                placeholder="6-digit PIN" 
+                                placeholderTextColor="#9ca3af"
+                                keyboardType="numeric"
+                                maxLength={6}
+                                value={addrPostalCode} 
+                                onChangeText={setAddrPostalCode} 
+                              />
+                            </View>
+                          </View>
+
+                          <TouchableOpacity 
+                            style={styles.defaultCheckboxRow} 
+                            onPress={() => setAddrIsDefault(!addrIsDefault)}
+                            activeOpacity={0.8}
+                          >
+                            <Text style={{ fontSize: 16, marginRight: 8 }}>{addrIsDefault ? '✅' : '⬜'}</Text>
+                            <Text style={styles.defaultCheckboxLabel}>Set as default delivery address</Text>
+                          </TouchableOpacity>
+
+                          {addressFormError && (
+                            <Text style={styles.addressFormErrorText}>{addressFormError}</Text>
+                          )}
+
+                          <View style={styles.addressFormActions}>
+                            <TouchableOpacity style={styles.saveAddressBtn} onPress={handleSaveAddress}>
+                              <Text style={styles.saveAddressBtnText}>Save Address</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity style={styles.cancelAddressBtn} onPress={() => setShowAddressForm(false)}>
+                              <Text style={styles.cancelAddressBtnText}>Cancel</Text>
+                            </TouchableOpacity>
+                          </View>
                         </View>
                       )}
 
@@ -1422,6 +1778,19 @@ export default function App() {
                         );
                       })}
                     </View>
+
+                    {/* Delivery Address */}
+                    {selectedOrderDetails.address && (
+                      <View>
+                        <Text style={styles.detailSectionTitle}>Delivery Address</Text>
+                        <View style={styles.addressCard}>
+                          <Text style={styles.addressCardName}>{selectedOrderDetails.address.fullName}</Text>
+                          <Text style={styles.addressCardText}>📞 {selectedOrderDetails.address.mobileNumber}</Text>
+                          <Text style={styles.addressCardText}>{selectedOrderDetails.address.street}{selectedOrderDetails.address.street2 ? `, ${selectedOrderDetails.address.street2}` : ''}</Text>
+                          <Text style={styles.addressCardText}>{selectedOrderDetails.address.city}, {selectedOrderDetails.address.district || ''}, {selectedOrderDetails.address.state} - {selectedOrderDetails.address.postalCode}</Text>
+                        </View>
+                      </View>
+                    )}
 
                     <Text style={styles.detailSectionTitle}>Products Ordered</Text>
                     {selectedOrderDetails.items.map((item) => (
@@ -2398,5 +2767,175 @@ const styles = StyleSheet.create({
     color: '#6b7280',
     fontSize: 12,
     marginTop: 4,
+  },
+  // ==========================================
+  // Address CRUD Styles
+  // ==========================================
+  addressCard: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#dfe7e2',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 12,
+    position: 'relative',
+  },
+  addressCardActive: {
+    borderColor: '#2d6a4f',
+    borderWidth: 2,
+    backgroundColor: '#e9f5ed',
+  },
+  addressCardName: {
+    fontSize: 15,
+    fontWeight: 'bold',
+    color: '#1b4332',
+  },
+  addressCardText: {
+    fontSize: 13,
+    color: '#4b5563',
+    lineHeight: 18,
+    marginTop: 2,
+  },
+  defaultBadge: {
+    fontSize: 10,
+    backgroundColor: '#2d6a4f',
+    color: '#ffffff',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    fontWeight: 'bold',
+    marginLeft: 8,
+  },
+  addressActionRow: {
+    flexDirection: 'row',
+    gap: 16,
+    marginTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#f3f4f6',
+    paddingTop: 8,
+  },
+  addressActionTextEdit: {
+    fontSize: 12,
+    color: '#2d6a4f',
+    fontWeight: 'bold',
+  },
+  addressActionTextDelete: {
+    fontSize: 12,
+    color: '#ef4444',
+    fontWeight: 'bold',
+  },
+  addressRequiredBox: {
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fca5a5',
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 16,
+  },
+  addressRequiredText: {
+    color: '#b91c1c',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  addAddressBtn: {
+    backgroundColor: '#e9f5ed',
+    borderWidth: 1,
+    borderColor: '#2d6a4f',
+    borderStyle: 'dashed',
+    borderRadius: 8,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  addAddressBtnText: {
+    color: '#2d6a4f',
+    fontWeight: 'bold',
+    fontSize: 13,
+  },
+  addressFormCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    padding: 16,
+    marginBottom: 16,
+  },
+  addressFormTitle: {
+    fontSize: 15,
+    fontWeight: 'bold',
+    color: '#1b4332',
+    marginBottom: 12,
+  },
+  addressFormRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  addressInputGroup: {
+    flex: 1,
+    marginBottom: 12,
+  },
+  addressInputLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#374151',
+    marginBottom: 4,
+  },
+  addressInput: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    borderRadius: 6,
+    height: 38,
+    paddingHorizontal: 12,
+    color: '#111827',
+    fontSize: 13,
+  },
+  defaultCheckboxRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  defaultCheckboxLabel: {
+    fontSize: 13,
+    color: '#374151',
+  },
+  addressFormErrorText: {
+    color: '#ef4444',
+    fontSize: 12,
+    marginBottom: 12,
+    fontWeight: 'bold',
+  },
+  addressFormActions: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  saveAddressBtn: {
+    flex: 1,
+    backgroundColor: '#2d6a4f',
+    borderRadius: 6,
+    height: 38,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  saveAddressBtnText: {
+    color: '#ffffff',
+    fontWeight: 'bold',
+    fontSize: 13,
+  },
+  cancelAddressBtn: {
+    flex: 1,
+    backgroundColor: '#f3f4f6',
+    borderRadius: 6,
+    height: 38,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+  },
+  cancelAddressBtnText: {
+    color: '#4b5563',
+    fontWeight: 'bold',
+    fontSize: 13,
   },
 });

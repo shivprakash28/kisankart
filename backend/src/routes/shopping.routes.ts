@@ -19,10 +19,24 @@ import {
   getSellerOrderById, 
   updateOrderStatus 
 } from '../controllers/order.controller';
+import {
+  getAddresses,
+  createAddress,
+  updateAddress,
+  deleteAddress
+} from '../controllers/address.controller';
 import { authenticate, authorize } from '../middleware/auth.middleware';
 import { Role } from '@prisma/client';
 
 const router = Router();
+
+// ==========================================
+// Address Routes (Farmer only)
+// ==========================================
+router.get('/addresses', authenticate, authorize(Role.FARMER), getAddresses);
+router.post('/addresses', authenticate, authorize(Role.FARMER), createAddress);
+router.put('/addresses/:id', authenticate, authorize(Role.FARMER), updateAddress);
+router.delete('/addresses/:id', authenticate, authorize(Role.FARMER), deleteAddress);
 
 // ==========================================
 // Wishlist Routes (Farmer only)

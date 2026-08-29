@@ -175,6 +175,7 @@ export const getFarmerOrders = async (req: Request, res: Response): Promise<void
     const orders = await prisma.order.findMany({
       where: { userId: req.user.id },
       include: {
+        address: true,
         items: {
           include: {
             product: {
@@ -210,6 +211,7 @@ export const getFarmerOrderById = async (req: Request, res: Response): Promise<v
     const order = await prisma.order.findUnique({
       where: { id },
       include: {
+        address: true,
         items: {
           include: {
             product: {
@@ -313,6 +315,7 @@ export const getSellerOrderById = async (req: Request, res: Response): Promise<v
     const order = await prisma.order.findUnique({
       where: { id },
       include: {
+        address: true,
         items: {
           include: { product: true },
         },
