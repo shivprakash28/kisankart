@@ -1,11 +1,13 @@
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import path from 'path';
 import healthRoutes from './routes/health.routes';
 import authRoutes from './routes/auth.routes';
 import catalogRoutes from './routes/catalog.routes';
 import shoppingRoutes from './routes/shopping.routes';
 import adminRoutes from './routes/admin.routes';
+import sellerRoutes from './routes/seller.routes';
 
 // Load environment variables
 dotenv.config();
@@ -32,7 +34,9 @@ app.use(cors({
   credentials: true
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ limit: '10mb', extended: true }));
+app.use('/uploads', express.static(path.join(__dirname, '../../uploads')));
 
 // Routes
 app.use('/api', healthRoutes);
@@ -40,6 +44,7 @@ app.use('/api', authRoutes);
 app.use('/api', catalogRoutes);
 app.use('/api', shoppingRoutes);
 app.use('/api', adminRoutes);
+app.use('/api', sellerRoutes);
 
 // Wildcard 404 Route handler
 app.use((req: Request, res: Response) => {

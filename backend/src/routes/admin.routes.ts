@@ -12,7 +12,11 @@ import {
   updateProductStatus, 
   getAdminOrders, 
   getAdminOrderById, 
-  getAdminInventory 
+  getAdminInventory,
+  getAdminSellerApplications,
+  getAdminSellerApplicationById,
+  approveSellerApplication,
+  rejectSellerApplication
 } from '../controllers/admin.controller';
 import { getSellerDashboard } from '../controllers/seller.controller';
 import { authenticate, authorize } from '../middleware/auth.middleware';
@@ -39,6 +43,14 @@ router.get('/admin/sellers/:id', authenticate, authorize(Role.ADMIN), getSellerB
 router.get('/admin/sellers/:id/products', authenticate, authorize(Role.ADMIN), getSellerProducts);
 router.get('/admin/sellers/:id/orders', authenticate, authorize(Role.ADMIN), getSellerOrders);
 router.patch('/admin/sellers/:id/status', authenticate, authorize(Role.ADMIN), updateSellerStatus);
+
+// ==========================================
+// Admin Seller Onboarding Management
+// ==========================================
+router.get('/admin/seller-applications', authenticate, authorize(Role.ADMIN), getAdminSellerApplications);
+router.get('/admin/seller-applications/:id', authenticate, authorize(Role.ADMIN), getAdminSellerApplicationById);
+router.put('/admin/seller-applications/:id/approve', authenticate, authorize(Role.ADMIN), approveSellerApplication);
+router.put('/admin/seller-applications/:id/reject', authenticate, authorize(Role.ADMIN), rejectSellerApplication);
 
 // ==========================================
 // Admin Product Management

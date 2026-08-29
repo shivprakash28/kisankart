@@ -88,7 +88,6 @@ function App() {
   const [prodDiscount, setProdDiscount] = useState('');
   const [prodUnit, setProdUnit] = useState('Packet');
   const [prodStock, setProdStock] = useState('50');
-  const [prodImageUrl, setProdImageUrl] = useState('');
   const [prodSpecs, setProdSpecs] = useState('');
   const [selectedCatId, setSelectedCatId] = useState('');
   const [selectedSubId, setSelectedSubId] = useState('');
@@ -132,7 +131,12 @@ function App() {
       }
       const json = await response.json();
       if (json.status === 'success') {
-        setUserProfile(json.data.user);
+        const u = json.data.user;
+        if (u.role !== 'SELLER' && !u.sellerProfile) {
+          handleLogout();
+          return;
+        }
+        setUserProfile(u);
       } else {
         handleLogout();
       }
@@ -154,12 +158,12 @@ function App() {
       }
 
       // 2. Fetch products owned by this seller
-      if (userProfile?.sellerProfile) {
-        const prodRes = await fetch(`${API_BASE_URL}/products?sellerId=${userProfile.sellerProfile.id}`);
-        const prodJson = await prodRes.json();
-        if (prodJson.status === 'success') {
-          setProducts(prodJson.data.products);
-        }
+      const prodRes = await fetch(`${API_BASE_URL}/seller/products`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const prodJson = await prodRes.json();
+      if (prodJson.status === 'success') {
+        setProducts(prodJson.data.products);
       }
 
       // 3. Fetch inventory details
@@ -268,8 +272,8 @@ function App() {
       }
 
       if (isLogin) {
-        if (json.data.user.role !== 'SELLER') {
-          setAuthError('Unauthorized: Access restricted to Sellers only');
+        if (json.data.user.role !== 'SELLER' && !json.data.user.sellerProfile) {
+          setAuthError('Unauthorized: Access restricted to registered Sellers/Applicants.');
           setAuthLoading(false);
           return;
         }
@@ -289,33 +293,75 @@ function App() {
     }
   };
 
+  // Image Upload handler
+  const [productImageBase64, setProductImageBase64] = useState<string>('');
+  const [productImagePreview, setProductImagePreview] = useState<string>('');
+
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      alert('File size must be less than 5MB');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const base64String = reader.result as string;
+      setProductImageBase64(base64String);
+      setProductImagePreview(base64String);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const getProductImage = (p: Product) => {
+    if (p.images && p.images.length > 0) {
+      const url = p.images[0].imageUrl;
+      if (url.startsWith('http') || url.startsWith('/uploads')) {
+        return url.startsWith('http') ? url : `${API_BASE_URL.replace('/api', '')}${url}`;
+      }
+    }
+    return 'https://images.unsplash.com/photo-1464226184884-fa280b87c3a9?w=600&auto=format&fit=crop&q=80';
+  };
+
   // Add/Edit Product Submission
   const handleProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setCatalogError(null);
 
+    const mrpVal = parseFloat(prodPrice);
+    const sellingVal = parseFloat(prodDiscount);
+
+    if (isNaN(mrpVal) || mrpVal <= 0) {
+      alert('Original MRP must be greater than 0');
+      return;
+    }
+    if (isNaN(sellingVal) || sellingVal <= 0) {
+      alert('Selling Price must be greater than 0');
+      return;
+    }
+    if (sellingVal > mrpVal) {
+      alert('Selling Price cannot be greater than Original MRP');
+      return;
+    }
+
     const body: any = {
       name: prodName,
       description: prodDesc,
       brand: prodBrand,
-      price: parseFloat(prodPrice),
+      price: mrpVal,
+      discountPrice: sellingVal,
       unit: prodUnit,
       specifications: prodSpecs || undefined,
+      image: productImageBase64 || undefined,
     };
-
-    if (prodDiscount) {
-      body.discountPrice = parseFloat(prodDiscount);
-    }
-    
-    if (prodImageUrl) {
-      body.imageUrl = prodImageUrl;
-    }
 
     try {
       let response;
       if (editingProduct) {
         // Edit flow
-        response = await fetch(`${API_BASE_URL}/products/${editingProduct.id}`, {
+        response = await fetch(`${API_BASE_URL}/seller/products/${editingProduct.id}`, {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
@@ -327,7 +373,7 @@ function App() {
         // Add flow
         body.subcategoryId = parseInt(selectedSubId);
         body.stock = parseInt(prodStock);
-        response = await fetch(`${API_BASE_URL}/products`, {
+        response = await fetch(`${API_BASE_URL}/seller/products`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -340,13 +386,7 @@ function App() {
       const json = await response.json();
 
       if (!response.ok) {
-        if (json.errors) {
-          const firstErrorPath = Object.keys(json.errors)[0];
-          const errorMsg = json.errors[firstErrorPath]?._errors?.[0] || 'Validation failed';
-          alert(`Error: ${firstErrorPath} - ${errorMsg}`);
-        } else {
-          alert(`Error: ${json.message || 'Operation failed'}`);
-        }
+        alert(`Error: ${json.message || 'Operation failed'}`);
         return;
       }
 
@@ -368,10 +408,11 @@ function App() {
     setProdDiscount('');
     setProdUnit('Packet');
     setProdStock('50');
-    setProdImageUrl('');
     setProdSpecs('');
     setSelectedCatId('');
     setSelectedSubId('');
+    setProductImageBase64('');
+    setProductImagePreview('');
   };
 
   const handleEditClick = (p: Product) => {
@@ -380,17 +421,22 @@ function App() {
     setProdDesc(p.description);
     setProdBrand(p.brand);
     setProdPrice(p.price.toString());
-    setProdDiscount(p.discountPrice ? p.discountPrice.toString() : '');
+    setProdDiscount(p.discountPrice ? p.discountPrice.toString() : p.price.toString());
     setProdUnit(p.unit);
-    setProdImageUrl(p.images?.[0]?.imageUrl || '');
     setProdSpecs(p.specifications || '');
+    if (p.images && p.images.length > 0) {
+      const url = p.images[0].imageUrl;
+      setProductImagePreview(url.startsWith('http') ? url : `${API_BASE_URL.replace('/api', '')}${url}`);
+    } else {
+      setProductImagePreview('');
+    }
     setIsModalOpen(true);
   };
 
   const handleDeleteProduct = async (id: number) => {
-    if (!confirm('Are you sure you want to deactivate this product from the catalog?')) return;
+    if (!confirm('Are you sure you want to delete this product?')) return;
     try {
-      const response = await fetch(`${API_BASE_URL}/products/${id}`, {
+      const response = await fetch(`${API_BASE_URL}/seller/products/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` },
       });
@@ -398,7 +444,7 @@ function App() {
         fetchCatalog();
       } else {
         const json = await response.json();
-        alert(json.message || 'Deactivation failed.');
+        alert(json.message || 'Deletion failed.');
       }
     } catch (err) {
       console.error('Delete failed:', err);
@@ -586,7 +632,65 @@ function App() {
     );
   }
 
-  // 2. Render Authenticated Dashboard Screen
+  // 2. Render Onboarding Status screen if PENDING or REJECTED
+  const verificationStatus = userProfile.sellerProfile?.verificationStatus;
+
+  if (userProfile.role !== 'SELLER' || verificationStatus !== 'APPROVED') {
+    return (
+      <div style={{ display: 'flex', minHeight: '100vh', justifyContent: 'center', alignItems: 'center', backgroundColor: '#f3f4f6', padding: '1.5rem' }}>
+        <div className="glass-card" style={{ width: '100%', maxWidth: '600px', padding: '3rem 2rem', textAlign: 'center' }}>
+          <h1 style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--primary-dark)', marginBottom: '1.5rem' }}>KisanKart Seller Center</h1>
+          
+          {verificationStatus === 'PENDING' ? (
+            <div style={{ padding: '2rem', borderRadius: '8px', backgroundColor: '#fffbeb', border: '1px solid #fef3c7', display: 'inline-block', width: '100%', boxSizing: 'border-box' }}>
+              <h2 style={{ color: '#d97706', fontSize: '1.5rem', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
+                ⏳ Application Status: PENDING
+              </h2>
+              <p style={{ color: '#78350f', fontSize: '1rem', lineHeight: 1.6 }}>
+                Your seller application has been submitted successfully and is currently waiting for administrator approval.
+              </p>
+              <p style={{ color: '#b45309', fontSize: '0.9rem', marginTop: '1rem', fontWeight: 500 }}>
+                Please check back later or contact support if you have any questions.
+              </p>
+            </div>
+          ) : verificationStatus === 'REJECTED' ? (
+            <div style={{ padding: '2rem', borderRadius: '8px', backgroundColor: '#fef2f2', border: '1px solid #fee2e2', display: 'inline-block', width: '100%', boxSizing: 'border-box' }}>
+              <h2 style={{ color: '#dc2626', fontSize: '1.5rem', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
+                ❌ Application Status: REJECTED
+              </h2>
+              <p style={{ color: '#991b1b', fontSize: '1rem', lineHeight: 1.6, marginBottom: '1rem' }}>
+                Unfortunately, your application to become a seller has been rejected.
+              </p>
+              <div style={{ backgroundColor: '#fff', borderLeft: '4px solid #dc2626', padding: '1rem', borderRadius: '4px', textAlign: 'left', marginBottom: '1.5rem' }}>
+                <span style={{ fontWeight: 'bold', display: 'block', marginBottom: '0.25rem', color: '#111827' }}>Reason for rejection:</span>
+                <span style={{ color: '#4b5563' }}>{userProfile.sellerProfile?.rejectionReason || 'Details do not match platform guidelines.'}</span>
+              </div>
+              <p style={{ color: '#4b5563', fontSize: '0.9rem', marginBottom: '1rem' }}>
+                Please update your profile details and re-apply through the KisanKart Farmer app profile page.
+              </p>
+            </div>
+          ) : (
+            <div style={{ padding: '2rem', borderRadius: '8px', backgroundColor: '#f3f4f6', border: '1px solid #e5e7eb', display: 'inline-block', width: '100%', boxSizing: 'border-box' }}>
+              <h2 style={{ color: '#374151', fontSize: '1.5rem', marginBottom: '0.75rem' }}>
+                🚫 Access Denied
+              </h2>
+              <p style={{ color: '#6b7280', fontSize: '1rem' }}>
+                You have not registered as a seller yet. Please register using the KisanKart Farmer mobile/web application.
+              </p>
+            </div>
+          )}
+
+          <div style={{ marginTop: '2rem' }}>
+            <button className="btn btn-secondary" style={{ display: 'inline-flex', margin: '0 auto' }} onClick={handleLogout}>
+              <LogOut size={16} style={{ marginRight: '0.5rem' }} /> Log Out Account
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 3. Render Authenticated Dashboard Screen
   return (
     <div className="portal-layout">
       {/* Sidebar Navigation */}
@@ -629,10 +733,10 @@ function App() {
         <header className="header">
           <div>
             <h1 style={{ fontSize: '1.75rem', fontWeight: 700 }}>
-              {userProfile.sellerProfile?.businessName || 'GreenEarth Organics'}
+              {userProfile.sellerProfile?.businessName || 'Not provided'}
             </h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-              Welcome, {userProfile.email} | Address: {userProfile.sellerProfile?.address}
+              Welcome, {userProfile.email} | Address: {userProfile.sellerProfile?.address || 'Not provided'}
             </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -651,6 +755,12 @@ function App() {
         {/* Dashboard Tab */}
         {activeTab === 'dashboard' && (
           <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+              <h2 style={{ fontSize: '1.25rem', margin: 0 }}>Business Analytics</h2>
+              <button className="btn btn-primary" onClick={() => { setActiveTab('products'); resetProductForm(); setIsModalOpen(true); }}>
+                <Plus size={18} /> Add Product
+              </button>
+            </div>
             {/* Quick Stats Grid */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.5rem', marginBottom: '2.5rem' }}>
               <div className="glass-card">
@@ -792,30 +902,97 @@ function App() {
                       </div>
                       <div className="form-group">
                         <label className="form-label">Unit</label>
-                        <input type="text" className="form-control" value={prodUnit} onChange={e => setProdUnit(e.target.value)} placeholder="e.g. Packet (100g) or Bag" required />
+                        <select className="form-control" value={prodUnit} onChange={e => setProdUnit(e.target.value)} required>
+                          <option value="Packet">Packet</option>
+                          <option value="Bag">Bag</option>
+                          <option value="Bottle">Bottle</option>
+                          <option value="Kg">Kg</option>
+                          <option value="Quintal">Quintal</option>
+                          <option value="Piece">Piece</option>
+                          <option value="Kit">Kit</option>
+                          <option value="Roll">Roll</option>
+                          <option value="Litre">Litre</option>
+                          <option value="Unit">Unit</option>
+                        </select>
                       </div>
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
                       <div className="form-group">
-                        <label className="form-label">Standard Price (₹)</label>
+                        <label className="form-label">Original MRP (₹) *</label>
                         <input type="number" step="0.01" className="form-control" value={prodPrice} onChange={e => setProdPrice(e.target.value)} required />
                       </div>
                       <div className="form-group">
-                        <label className="form-label">Discount Price (₹)</label>
-                        <input type="number" step="0.01" className="form-control" value={prodDiscount} onChange={e => setProdDiscount(e.target.value)} placeholder="optional" />
+                        <label className="form-label">Selling Price (₹) *</label>
+                        <input type="number" step="0.01" className="form-control" value={prodDiscount} onChange={e => setProdDiscount(e.target.value)} required />
                       </div>
                       {!editingProduct && (
                         <div className="form-group">
-                          <label className="form-label">Initial Stock</label>
+                          <label className="form-label">Initial Stock *</label>
                           <input type="number" className="form-control" value={prodStock} onChange={e => setProdStock(e.target.value)} required />
                         </div>
                       )}
                     </div>
 
+                    {/* Auto Discount Display */}
+                    {(() => {
+                      const mrp = parseFloat(prodPrice);
+                      const sellPrice = parseFloat(prodDiscount);
+                      if (!isNaN(mrp) && !isNaN(sellPrice) && mrp > 0 && sellPrice > 0) {
+                        const amt = mrp - sellPrice;
+                        const pct = Math.round((amt / mrp) * 100);
+                        return (
+                          <div style={{ 
+                            fontSize: '0.85rem', 
+                            color: sellPrice > mrp ? 'var(--text-danger)' : 'var(--text-success)', 
+                            fontWeight: 500, 
+                            marginBottom: '1rem' 
+                          }}>
+                            {sellPrice > mrp 
+                              ? '⚠️ Selling Price cannot be greater than Original MRP' 
+                              : `Discount: ₹${amt.toFixed(2)} (${pct}% OFF)`
+                            }
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
+
+                    {/* Image Upload Area */}
                     <div className="form-group">
-                      <label className="form-label">Image URL</label>
-                      <input type="url" className="form-control" value={prodImageUrl} onChange={e => setProdImageUrl(e.target.value)} placeholder="http://images..." />
+                      <label className="form-label">Product Image *</label>
+                      <input 
+                        type="file" 
+                        accept=".jpg,.jpeg,.png,.webp" 
+                        className="form-control" 
+                        onChange={handleImageChange} 
+                        required={!editingProduct}
+                      />
+                      <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+                        Accepted types: JPG, JPEG, PNG, WEBP. Max size 5MB.
+                      </p>
+
+                      {productImagePreview && (
+                        <div style={{ position: 'relative', marginTop: '0.75rem', display: 'inline-block' }}>
+                          <img 
+                            src={productImagePreview} 
+                            alt="Preview" 
+                            style={{ width: '120px', height: '120px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--border-color)' }}
+                          />
+                          <button 
+                            type="button" 
+                            style={{ 
+                              position: 'absolute', top: '-8px', right: '-8px', 
+                              backgroundColor: 'var(--text-danger)', color: '#fff', 
+                              border: 'none', borderRadius: '50%', width: '22px', height: '22px', 
+                              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px' 
+                            }}
+                            onClick={() => { setProductImageBase64(''); setProductImagePreview(''); }}
+                          >
+                            X
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     <div className="form-group">
@@ -838,45 +1015,62 @@ function App() {
                 <table>
                   <thead>
                     <tr>
+                      <th>Image</th>
                       <th>Product Name</th>
                       <th>Brand</th>
-                      <th>Price</th>
-                      <th>Unit</th>
                       <th>Category Path</th>
+                      <th>Original MRP</th>
+                      <th>Selling Price</th>
+                      <th>Discount</th>
+                      <th>Stock</th>
+                      <th>Status</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {products.map(p => (
-                      <tr key={p.id}>
-                        <td style={{ fontWeight: 500 }}>{p.name}</td>
-                        <td>{p.brand}</td>
-                        <td>
-                          {p.discountPrice ? (
-                            <>
-                              <span style={{ color: 'var(--primary-accent)', fontWeight: 'bold' }}>₹{p.discountPrice}</span>
-                              <span style={{ textDecoration: 'line-through', color: 'var(--text-muted)', fontSize: '0.8rem', marginLeft: '0.5rem' }}>₹{p.price}</span>
-                            </>
-                          ) : (
-                            <span>₹{p.price}</span>
-                          )}
-                        </td>
-                        <td>{p.unit}</td>
-                        <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                          {p.subcategory?.category?.name} &rarr; {p.subcategory?.name}
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', gap: '0.5rem' }}>
-                            <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px' }} onClick={() => handleEditClick(p)}>
-                              <Edit size={14} />
-                            </button>
-                            <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px', color: 'var(--text-danger)' }} onClick={() => handleDeleteProduct(p.id)}>
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                    {products.map(p => {
+                      const mrp = p.price;
+                      const sellPrice = p.discountPrice || p.price;
+                      const discAmount = mrp - sellPrice;
+                      const discPercent = mrp > 0 ? Math.round((discAmount / mrp) * 100) : 0;
+                      return (
+                        <tr key={p.id}>
+                          <td>
+                            <img 
+                              src={getProductImage(p)} 
+                              alt={p.name} 
+                              style={{ width: '40px', height: '40px', objectFit: 'cover', borderRadius: '4px', border: '1px solid var(--border-color)' }}
+                            />
+                          </td>
+                          <td style={{ fontWeight: 500 }}>{p.name}</td>
+                          <td>{p.brand}</td>
+                          <td style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                            {p.subcategory?.category?.name} &rarr; {p.subcategory?.name}
+                          </td>
+                          <td>₹{mrp.toFixed(2)}</td>
+                          <td>₹{sellPrice.toFixed(2)}</td>
+                          <td style={{ color: 'var(--text-success)', fontWeight: 500 }}>
+                            {discPercent > 0 ? `${discPercent}% OFF` : '0%'}
+                          </td>
+                          <td>{p.inventory?.stock ?? 0} {p.unit}</td>
+                          <td>
+                            <span className={`badge ${p.status === 'ACTIVE' ? 'badge-success' : 'badge-warning'}`}>
+                              {p.status}
+                            </span>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                              <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px' }} onClick={() => handleEditClick(p)}>
+                                <Edit size={14} />
+                              </button>
+                              <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px', color: 'var(--text-danger)' }} onClick={() => handleDeleteProduct(p.id)}>
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

@@ -86,6 +86,14 @@ model SellerProfile {
   gstin              String?
   pan                String?
   address            String
+  description        String?
+  businessType       String?
+  street             String?
+  city               String?
+  district           String?
+  state              String?
+  postalCode         String?
+  rejectionReason    String?
   verificationStatus VerificationStatus   @default(PENDING)
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt

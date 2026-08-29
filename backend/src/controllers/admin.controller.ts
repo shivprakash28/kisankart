@@ -548,3 +548,106 @@ export const getAdminInventory = async (req: Request, res: Response): Promise<vo
     res.status(500).json({ status: 'error', message: 'Failed to retrieve platform inventory logs' });
   }
 };
+
+export const getAdminSellerApplications = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const applications = await prisma.sellerProfile.findMany({
+      include: {
+        user: { select: { email: true, isActive: true } }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.status(200).json({ status: 'success', data: { applications } });
+  } catch (error: any) {
+    console.error('Get Admin Seller Applications Error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to retrieve seller applications' });
+  }
+};
+
+export const getAdminSellerApplicationById = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ status: 'error', message: 'Invalid application ID' });
+      return;
+    }
+    const application = await prisma.sellerProfile.findUnique({
+      where: { id },
+      include: {
+        user: { select: { email: true, isActive: true } }
+      }
+    });
+    if (!application) {
+      res.status(404).json({ status: 'error', message: 'Application not found' });
+      return;
+    }
+    res.status(200).json({ status: 'success', data: { application } });
+  } catch (error: any) {
+    console.error('Get Admin Seller Application By ID Error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to retrieve application details' });
+  }
+};
+
+export const approveSellerApplication = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ status: 'error', message: 'Invalid application ID' });
+      return;
+    }
+    
+    const appRecord = await prisma.sellerProfile.findUnique({ where: { id } });
+    if (!appRecord) {
+      res.status(404).json({ status: 'error', message: 'Application not found' });
+      return;
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const profile = await tx.sellerProfile.update({
+        where: { id },
+        data: {
+          verificationStatus: 'APPROVED',
+          rejectionReason: null
+        }
+      });
+      await tx.user.update({
+        where: { id: profile.userId },
+        data: { role: Role.SELLER }
+      });
+      return profile;
+    });
+
+    res.status(200).json({ status: 'success', message: 'Seller approved successfully', data: { application: updated } });
+  } catch (error: any) {
+    console.error('Approve Seller Application Error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to approve seller application' });
+  }
+};
+
+export const rejectSellerApplication = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ status: 'error', message: 'Invalid application ID' });
+      return;
+    }
+    const { rejectionReason } = req.body;
+    if (!rejectionReason || !rejectionReason.trim()) {
+      res.status(400).json({ status: 'error', message: 'Rejection reason is required' });
+      return;
+    }
+
+    const updated = await prisma.sellerProfile.update({
+      where: { id },
+      data: {
+        verificationStatus: 'REJECTED',
+        rejectionReason
+      }
+    });
+
+    res.status(200).json({ status: 'success', message: 'Seller rejected successfully', data: { application: updated } });
+  } catch (error: any) {
+    console.error('Reject Seller Application Error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to reject seller application' });
+  }
+};

@@ -86,12 +86,28 @@ const API_BASE_URL = 'http://localhost:5000/api';
 // Categorized high-definition Unsplash images mapper to solve mismatched placeholders
 // Categorized high-definition Unsplash images mapper to solve mismatched placeholders
 const getProductImage = (product: Product): string => {
+  // 1. Valid Database / Seller Uploaded Image Priority
+  if (product.images && product.images.length > 0 && product.images[0]?.imageUrl) {
+    const dbUrl = product.images[0].imageUrl;
+    const lowerUrl = dbUrl.toLowerCase();
+    if (
+      dbUrl.trim() !== '' &&
+      !lowerUrl.includes('chocolate') &&
+      !lowerUrl.includes('placeholder') &&
+      !lowerUrl.includes('generic')
+    ) {
+      return dbUrl.startsWith('http') || dbUrl.startsWith('/uploads')
+        ? (dbUrl.startsWith('http') ? dbUrl : `${API_BASE_URL.replace('/api', '')}${dbUrl}`)
+        : dbUrl;
+    }
+  }
+
   const name = (product.name || '').toLowerCase();
   const desc = (product.description || '').toLowerCase();
   const cat = (product.subcategory?.category?.name || '').toLowerCase();
   const subcat = (product.subcategory?.name || '').toLowerCase();
 
-  // 1. Keyword Matching Priority (Name / Description / Subcategory / Category)
+  // 2. Keyword Matching Fallback (Name / Description / Subcategory / Category)
   
   // Tomato
   if (name.includes('tomato') || desc.includes('tomato')) {
@@ -178,20 +194,6 @@ const getProductImage = (product: Product): string => {
     desc.includes('mulch') || desc.includes('mulching') || desc.includes('shade net') || desc.includes('greenhouse') || desc.includes('sheet')
   ) {
     return 'https://images.unsplash.com/photo-1615485290382-441e4d049cb5?w=600&auto=format&fit=crop&q=80';
-  }
-
-  // 2. Valid Database Image Priority
-  if (product.images && product.images.length > 0 && product.images[0]?.imageUrl) {
-    const dbUrl = product.images[0].imageUrl;
-    const lowerUrl = dbUrl.toLowerCase();
-    if (
-      dbUrl.trim() !== '' &&
-      !lowerUrl.includes('chocolate') &&
-      !lowerUrl.includes('placeholder') &&
-      !lowerUrl.includes('generic')
-    ) {
-      return dbUrl;
-    }
   }
 
   // 3. Category Fallbacks if no keywords matched
@@ -285,6 +287,25 @@ export default function App() {
   const [addrIsDefault, setAddrIsDefault] = useState(false);
   const [addressFormError, setAddressFormError] = useState<string | null>(null);
 
+  // Seller Onboarding states
+  const [sellerApp, setSellerApp] = useState<any>(null);
+  const [loadingSellerApp, setLoadingSellerApp] = useState(false);
+  const [showSellerForm, setShowSellerForm] = useState(false);
+  const [sellFullName, setSellFullName] = useState('');
+  const [sellBusinessName, setSellBusinessName] = useState('');
+  const [sellEmail, setSellEmail] = useState('');
+  const [sellMobileNumber, setSellMobileNumber] = useState('');
+  const [sellAddress, setSellAddress] = useState('');
+  const [sellCity, setSellCity] = useState('');
+  const [sellDistrict, setSellDistrict] = useState('');
+  const [sellState, setSellState] = useState('');
+  const [sellPostalCode, setSellPostalCode] = useState('');
+  const [sellGstin, setSellGstin] = useState('');
+  const [sellDescription, setSellDescription] = useState('');
+  const [sellBusinessType, setSellBusinessType] = useState('Individual');
+  const [sellFormError, setSellFormError] = useState<string | null>(null);
+  const [sellFormSuccess, setSellFormSuccess] = useState<string | null>(null);
+
   // Weather state
   const [weather, setWeather] = useState<{ city: string; temp: number; icon: string } | null>(null);
 
@@ -363,6 +384,117 @@ export default function App() {
       setWeather(null);
     }
   };
+
+  const fetchSellerApplication = async () => {
+    if (!token) return;
+    setLoadingSellerApp(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/seller/application`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const json = await res.json();
+      if (json.status === 'success') {
+        setSellerApp(json.data.application);
+        // Pre-fill form inputs if application exists
+        if (json.data.application) {
+          const app = json.data.application;
+          setSellFullName(userProfile.farmerProfile?.name || '');
+          setSellBusinessName(app.businessName || '');
+          setSellEmail(userProfile.email || '');
+          setSellMobileNumber(app.phoneNumber || '');
+          setSellAddress(app.address || '');
+          setSellCity(app.city || '');
+          setSellDistrict(app.district || '');
+          setSellState(app.state || '');
+          setSellPostalCode(app.postalCode || '');
+          setSellGstin(app.gstin || '');
+          setSellDescription(app.description || '');
+          setSellBusinessType(app.businessType || 'Individual');
+        } else {
+          // Defaults if new
+          setSellFullName(userProfile.farmerProfile?.name || '');
+          setSellEmail(userProfile.email || '');
+          setSellMobileNumber(userProfile.farmerProfile?.phoneNumber || '');
+          setSellBusinessName('');
+          setSellAddress('');
+          setSellCity('');
+          setSellDistrict('');
+          setSellState('');
+          setSellPostalCode('');
+          setSellGstin('');
+          setSellDescription('');
+          setSellBusinessType('Individual');
+        }
+      }
+    } catch (err) {
+      console.error('Fetch seller application failed:', err);
+    } finally {
+      setLoadingSellerApp(false);
+    }
+  };
+
+  const handleSellerApplySubmit = async () => {
+    setSellFormError(null);
+    setSellFormSuccess(null);
+
+    // Validations
+    if (!sellFullName.trim() || !sellBusinessName.trim() || !sellEmail.trim() || !sellMobileNumber.trim() || !sellAddress.trim() || !sellCity.trim() || !sellDistrict.trim() || !sellState.trim() || !sellPostalCode.trim()) {
+      setSellFormError('Required registration fields cannot be empty');
+      return;
+    }
+    if (!/^\d{10}$/.test(sellMobileNumber.trim())) {
+      setSellFormError('Mobile number must be exactly 10 digits');
+      return;
+    }
+    if (!/^\d{6}$/.test(sellPostalCode.trim())) {
+      setSellFormError('PIN code must be exactly 6 digits');
+      return;
+    }
+
+    try {
+      const body = {
+        fullName: sellFullName.trim(),
+        businessName: sellBusinessName.trim(),
+        email: sellEmail.trim(),
+        phoneNumber: sellMobileNumber.trim(),
+        address: sellAddress.trim(),
+        city: sellCity.trim(),
+        district: sellDistrict.trim(),
+        state: sellState.trim(),
+        postalCode: sellPostalCode.trim(),
+        gstin: sellGstin.trim() || undefined,
+        description: sellDescription.trim() || undefined,
+        businessType: sellBusinessType
+      };
+
+      const response = await fetch(`${API_BASE_URL}/seller/apply`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(body)
+      });
+
+      const json = await response.json();
+      if (response.ok) {
+        setSellFormSuccess('Seller application submitted successfully! Your application is waiting for admin approval.');
+        setShowSellerForm(false);
+        fetchSellerApplication();
+      } else {
+        setSellFormError(json.message || 'Failed to submit application.');
+      }
+    } catch (err) {
+      console.error('Seller application failed:', err);
+      setSellFormError('Failed to connect to backend server.');
+    }
+  };
+
+  useEffect(() => {
+    if (token && userProfile && activeTab === 'profile') {
+      fetchSellerApplication();
+    }
+  }, [token, userProfile, activeTab]);
 
   // Fetch categories on mount
   useEffect(() => {
@@ -1927,31 +2059,251 @@ export default function App() {
             ========================================== */}
         {activeTab === 'profile' && (
           <View style={styles.centered}>
-            <View style={styles.profileCard}>
-              <View style={styles.avatarContainer}>
-                <Text style={{ fontSize: 32 }}>👤</Text>
-              </View>
-              <Text style={styles.profileName}>{userProfile.farmerProfile?.name || 'Farmer'}</Text>
-              <Text style={styles.profileText}>📧 Email: {userProfile.email}</Text>
-              <Text style={styles.profileText}>📞 Phone: {userProfile.farmerProfile?.phoneNumber || 'Not provided'}</Text>
-              <Text style={styles.profileText}>📍 Address: Not provided</Text>
+            {showSellerForm ? (
+              // Seller Registration Form
+              <View style={[styles.profileCard, { maxWidth: 550 }]}>
+                <TouchableOpacity 
+                  style={{ alignSelf: 'flex-start', marginBottom: 12 }} 
+                  onPress={() => setShowSellerForm(false)}
+                >
+                  <Text style={{ color: '#2d6a4f', fontSize: 14 }}>&larr; Back to Profile</Text>
+                </TouchableOpacity>
 
-              <View style={{ width: '100%', gap: 12, marginTop: 24 }}>
-                <TouchableOpacity style={styles.profileActionBtn} onPress={() => { setActiveTab('orders'); setSelectedOrderDetails(null); }}>
-                  <Text style={styles.profileActionText}>My Orders</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.profileActionBtn} onPress={() => { setActiveTab('wishlist'); }}>
-                  <Text style={styles.profileActionText}>My Saved Wishlist</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.profileActionBtn} onPress={() => { setActiveTab('cart'); setActiveScreen('list'); }}>
-                  <Text style={styles.profileActionText}>My Shopping Cart</Text>
-                </TouchableOpacity>
-                
-                <TouchableOpacity style={[styles.submitBtn, { backgroundColor: '#ef4444', marginTop: 12 }]} onPress={handleLogout}>
-                  <Text style={styles.submitBtnText}>Sign Out Account</Text>
-                </TouchableOpacity>
+                <Text style={[styles.mainTabTitle, { marginBottom: 16 }]}>Become a KisanKart Seller 🚜</Text>
+                <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%', maxHeight: 450 }}>
+                  
+                  <View style={styles.addressInputGroup}>
+                    <Text style={styles.addressInputLabel}>Full Name *</Text>
+                    <TextInput 
+                      style={styles.addressInput}
+                      placeholder="Enter Full Name" 
+                      placeholderTextColor="#9ca3af"
+                      value={sellFullName} 
+                      onChangeText={setSellFullName} 
+                    />
+                  </View>
+
+                  <View style={styles.addressInputGroup}>
+                    <Text style={styles.addressInputLabel}>Business / Shop Name *</Text>
+                    <TextInput 
+                      style={styles.addressInput}
+                      placeholder="e.g. GreenEarth Organics" 
+                      placeholderTextColor="#9ca3af"
+                      value={sellBusinessName} 
+                      onChangeText={setSellBusinessName} 
+                    />
+                  </View>
+
+                  <View style={styles.addressInputGroup}>
+                    <Text style={styles.addressInputLabel}>Email Address *</Text>
+                    <TextInput 
+                      style={styles.addressInput}
+                      placeholder="e.g. seller@example.com" 
+                      placeholderTextColor="#9ca3af"
+                      keyboardType="email-address"
+                      value={sellEmail} 
+                      onChangeText={setSellEmail} 
+                    />
+                  </View>
+
+                  <View style={styles.addressInputGroup}>
+                    <Text style={styles.addressInputLabel}>Mobile Number *</Text>
+                    <TextInput 
+                      style={styles.addressInput}
+                      placeholder="10-digit mobile number" 
+                      placeholderTextColor="#9ca3af"
+                      keyboardType="numeric"
+                      maxLength={10}
+                      value={sellMobileNumber} 
+                      onChangeText={setSellMobileNumber} 
+                    />
+                  </View>
+
+                  <View style={styles.addressInputGroup}>
+                    <Text style={styles.addressInputLabel}>Business Address *</Text>
+                    <TextInput 
+                      style={styles.addressInput}
+                      placeholder="Flat/House no., Shop no., Street" 
+                      placeholderTextColor="#9ca3af"
+                      value={sellAddress} 
+                      onChangeText={setSellAddress} 
+                    />
+                  </View>
+
+                  <View style={styles.addressFormRow}>
+                    <View style={styles.addressInputGroup}>
+                      <Text style={styles.addressInputLabel}>Village / Town *</Text>
+                      <TextInput 
+                        style={styles.addressInput}
+                        placeholder="Village/Town" 
+                        placeholderTextColor="#9ca3af"
+                        value={sellCity} 
+                        onChangeText={setSellCity} 
+                      />
+                    </View>
+
+                    <View style={styles.addressInputGroup}>
+                      <Text style={styles.addressInputLabel}>District *</Text>
+                      <TextInput 
+                        style={styles.addressInput}
+                        placeholder="District" 
+                        placeholderTextColor="#9ca3af"
+                        value={sellDistrict} 
+                        onChangeText={setSellDistrict} 
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.addressFormRow}>
+                    <View style={styles.addressInputGroup}>
+                      <Text style={styles.addressInputLabel}>State *</Text>
+                      <TextInput 
+                        style={styles.addressInput}
+                        placeholder="State" 
+                        placeholderTextColor="#9ca3af"
+                        value={sellState} 
+                        onChangeText={setSellState} 
+                      />
+                    </View>
+
+                    <View style={styles.addressInputGroup}>
+                      <Text style={styles.addressInputLabel}>PIN Code *</Text>
+                      <TextInput 
+                        style={styles.addressInput}
+                        placeholder="6-digit PIN" 
+                        placeholderTextColor="#9ca3af"
+                        keyboardType="numeric"
+                        maxLength={6}
+                        value={sellPostalCode} 
+                        onChangeText={setSellPostalCode} 
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.addressInputGroup}>
+                    <Text style={styles.addressInputLabel}>Business Type *</Text>
+                    <View style={{ borderWidth: 1, borderColor: '#d1d5db', borderRadius: 6, backgroundColor: '#f9fafb', padding: 8 }}>
+                      <select 
+                        value={sellBusinessType} 
+                        onChange={(e) => setSellBusinessType(e.target.value)}
+                        style={{ border: 'none', background: 'none', width: '100%', outline: 'none', fontSize: 14, color: '#374151' }}
+                      >
+                        <option value="Individual">Individual</option>
+                        <option value="Farmer Producer Organization">Farmer Producer Organization</option>
+                        <option value="Partnership">Partnership</option>
+                        <option value="Private Company">Private Company</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </View>
+                  </View>
+
+                  <View style={styles.addressInputGroup}>
+                    <Text style={styles.addressInputLabel}>GST Number (Optional)</Text>
+                    <TextInput 
+                      style={styles.addressInput}
+                      placeholder="e.g. 22AAAAA0000A1Z5" 
+                      placeholderTextColor="#9ca3af"
+                      value={sellGstin} 
+                      onChangeText={setSellGstin} 
+                    />
+                  </View>
+
+                  <View style={styles.addressInputGroup}>
+                    <Text style={styles.addressInputLabel}>Business Description (Optional)</Text>
+                    <TextInput 
+                      style={[styles.addressInput, { height: 60 }]}
+                      placeholder="Describe your business and produce details" 
+                      placeholderTextColor="#9ca3af"
+                      multiline
+                      value={sellDescription} 
+                      onChangeText={setSellDescription} 
+                    />
+                  </View>
+
+                  {sellFormError && (
+                    <Text style={[styles.addressFormErrorText, { marginVertical: 8 }]}>{sellFormError}</Text>
+                  )}
+                </ScrollView>
+
+                <View style={[styles.addressFormActions, { marginTop: 16 }]}>
+                  <TouchableOpacity style={styles.saveAddressBtn} onPress={handleSellerApplySubmit}>
+                    <Text style={styles.saveAddressBtnText}>Submit Application</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.cancelAddressBtn} onPress={() => setShowSellerForm(false)}>
+                    <Text style={styles.cancelAddressBtnText}>Cancel</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-            </View>
+            ) : (
+              // Profile dashboard
+              <View style={styles.profileCard}>
+                <View style={styles.avatarContainer}>
+                  <Text style={{ fontSize: 32 }}>👤</Text>
+                </View>
+                <Text style={styles.profileName}>{userProfile.farmerProfile?.name || 'Farmer'}</Text>
+                <Text style={styles.profileText}>📧 Email: {userProfile.email}</Text>
+                <Text style={styles.profileText}>📞 Phone: {userProfile.farmerProfile?.phoneNumber || 'Not provided'}</Text>
+                <Text style={styles.profileText}>📍 Address: Not provided</Text>
+
+                {/* Seller Application Status Alert Box */}
+                <View style={{ width: '100%', marginTop: 20, borderTopWidth: 1, borderColor: '#e5e7eb', paddingTop: 16 }}>
+                  <Text style={{ fontSize: 15, fontWeight: 'bold', color: '#1b4332', marginBottom: 8 }}>Seller Center Status</Text>
+                  {loadingSellerApp ? (
+                    <ActivityIndicator size="small" color="#2d6a4f" style={{ marginVertical: 8 }} />
+                  ) : sellerApp ? (
+                    sellerApp.verificationStatus === 'PENDING' ? (
+                      <View style={{ backgroundColor: '#fffbeb', borderLeftWidth: 4, borderColor: '#d97706', padding: 12, borderRadius: 4, marginBottom: 8 }}>
+                        <Text style={{ color: '#b45309', fontWeight: 'bold', fontSize: 13, marginBottom: 2 }}>⏳ Seller Application: PENDING</Text>
+                        <Text style={{ color: '#78350f', fontSize: 12 }}>Your application is waiting for admin approval.</Text>
+                      </View>
+                    ) : sellerApp.verificationStatus === 'REJECTED' ? (
+                      <View style={{ backgroundColor: '#fef2f2', borderLeftWidth: 4, borderColor: '#dc2626', padding: 12, borderRadius: 4, marginBottom: 8 }}>
+                        <Text style={{ color: '#b91c1c', fontWeight: 'bold', fontSize: 13, marginBottom: 2 }}>❌ Seller Application: REJECTED</Text>
+                        <Text style={{ color: '#991b1b', fontSize: 12, marginBottom: 6 }}>Reason: {sellerApp.rejectionReason || 'Details do not meet platform guidelines.'}</Text>
+                        <TouchableOpacity 
+                          style={{ backgroundColor: '#dc2626', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 4, alignSelf: 'flex-start' }}
+                          onPress={() => setShowSellerForm(true)}
+                        >
+                          <Text style={{ color: '#fff', fontSize: 11, fontWeight: 'bold' }}>✏️ Re-apply / Edit Details</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <View style={{ backgroundColor: '#f0fdf4', borderLeftWidth: 4, borderColor: '#16a34a', padding: 12, borderRadius: 4, marginBottom: 8 }}>
+                        <Text style={{ color: '#15803d', fontWeight: 'bold', fontSize: 13, marginBottom: 2 }}>✅ Seller Application: APPROVED</Text>
+                        <Text style={{ color: '#166534', fontSize: 12 }}>Welcome! Please log in to the Seller Portal to manage your business.</Text>
+                      </View>
+                    )
+                  ) : (
+                    <TouchableOpacity 
+                      style={[styles.profileActionBtn, { backgroundColor: '#2d6a4f', borderColor: '#2d6a4f' }]} 
+                      onPress={() => setShowSellerForm(true)}
+                    >
+                      <Text style={[styles.profileActionText, { color: '#fff' }]}>🚜 Become a Seller</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {sellFormSuccess && (
+                  <Text style={{ color: '#15803d', fontSize: 12, marginTop: 10, textAlign: 'center' }}>{sellFormSuccess}</Text>
+                )}
+
+                <View style={{ width: '100%', gap: 12, marginTop: 24 }}>
+                  <TouchableOpacity style={styles.profileActionBtn} onPress={() => { setActiveTab('orders'); setSelectedOrderDetails(null); }}>
+                    <Text style={styles.profileActionText}>My Orders</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.profileActionBtn} onPress={() => { setActiveTab('wishlist'); }}>
+                    <Text style={styles.profileActionText}>My Saved Wishlist</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.profileActionBtn} onPress={() => { setActiveTab('cart'); setActiveScreen('list'); }}>
+                    <Text style={styles.profileActionText}>My Shopping Cart</Text>
+                  </TouchableOpacity>
+                  
+                  <TouchableOpacity style={[styles.submitBtn, { backgroundColor: '#ef4444', marginTop: 12 }]} onPress={handleLogout}>
+                    <Text style={styles.submitBtnText}>Sign Out Account</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
           </View>
         )}
       </View>

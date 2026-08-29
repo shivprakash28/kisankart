@@ -114,6 +114,7 @@ function App() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [applications, setApplications] = useState<any[]>([]);
 
   // Search/Filters
   const [userRoleFilter, setUserRoleFilter] = useState('');
@@ -150,6 +151,63 @@ function App() {
 
   const [loadingPlatform, setLoadingPlatform] = useState(false);
   const [platformError, setPlatformError] = useState<string | null>(null);
+
+  const [selectedApp, setSelectedApp] = useState<any>(null);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [isAppModalOpen, setIsAppModalOpen] = useState(false);
+
+  const handleApproveApp = async (id: number) => {
+    if (!confirm('Are you sure you want to approve this seller application?')) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/seller-applications/${id}/approve`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      const json = await res.json();
+      if (res.ok) {
+        alert('Seller approved successfully!');
+        setIsAppModalOpen(false);
+        setSelectedApp(null);
+        fetchData();
+      } else {
+        alert(json.message || 'Approval failed');
+      }
+    } catch (err) {
+      console.error('Approve failed:', err);
+    }
+  };
+
+  const handleRejectApp = async (id: number) => {
+    if (!rejectionReason.trim()) {
+      alert('Please enter a rejection reason.');
+      return;
+    }
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/seller-applications/${id}/reject`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ rejectionReason: rejectionReason.trim() })
+      });
+      const json = await res.json();
+      if (res.ok) {
+        alert('Seller application rejected successfully.');
+        setIsAppModalOpen(false);
+        setSelectedApp(null);
+        setRejectionReason('');
+        fetchData();
+      } else {
+        alert(json.message || 'Rejection failed');
+      }
+    } catch (err) {
+      console.error('Rejection failed:', err);
+    }
+  };
 
   useEffect(() => {
     if (token) {
@@ -250,6 +308,14 @@ function App() {
         const json = await res.json();
         if (json.status === 'success') {
           setInventory(json.data.inventory);
+        }
+      } else if (activeTab === 'applications') {
+        const res = await fetch(`${API_BASE_URL}/admin/seller-applications`, {
+          headers: { 'Authorization': `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (json.status === 'success') {
+          setApplications(json.data.applications);
         }
       }
     } catch (err) {
@@ -562,6 +628,11 @@ function App() {
               <Store size={20} /> Sellers
             </a>
           </li>
+          <li className={`sidebar-item ${activeTab === 'applications' ? 'active' : ''}`}>
+            <a href="#applications" onClick={() => setActiveTab('applications')}>
+              <CheckCircle size={20} /> Seller Applications
+            </a>
+          </li>
           <li className={`sidebar-item ${activeTab === 'categories' ? 'active' : ''}`}>
             <a href="#categories" onClick={() => setActiveTab('categories')}>
               <PlusCircle size={20} /> Categories
@@ -812,18 +883,15 @@ function App() {
                     <h2>{selectedSeller.businessName} — Seller Summary</h2>
                     <button style={{ background: 'none', border: 'none', color: '#fff', fontSize: '1.5rem', cursor: 'pointer' }} onClick={() => setSelectedSeller(null)}>&times;</button>
                   </div>
-                  <div className="modal-body">
+                  <div className="modal-body" style={{ color: 'var(--text-primary)' }}>
                     {loadingSellerDetails ? (
-                      <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}>
-                        <Loader className="animate-spin" size={24} style={{ color: 'var(--primary-accent)' }} />
-                      </div>
+                      <div style={{ textAlign: 'center', padding: '2rem' }}><Loader className="animate-spin" size={24} style={{ margin: '0 auto', color: 'var(--primary-accent)' }} /></div>
                     ) : (
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: '2rem' }}>
                         <div>
-                          <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem' }}>Contact Info</h3>
-                          <p><strong>Email:</strong> {selectedSeller.user.email}</p>
+                          <p><strong>Shop Details:</strong> {selectedSeller.businessName}</p>
                           <p><strong>Phone:</strong> {selectedSeller.phoneNumber}</p>
-                          <p><strong>Registered Address:</strong> {selectedSeller.address}</p>
+                          <p><strong>Address:</strong> {selectedSeller.address}</p>
                           <p><strong>GSTIN:</strong> {selectedSeller.gstin || 'None supplied'}</p>
                           <p><strong>PAN:</strong> {selectedSeller.pan || 'None supplied'}</p>
                           <p><strong>Verification Status:</strong> {selectedSeller.verificationStatus}</p>
@@ -847,6 +915,160 @@ function App() {
                               </div>
                             ))}
                           </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==========================================
+            TAB: SELLER APPLICATIONS
+            ========================================== */}
+        {activeTab === 'applications' && (
+          <div>
+            <h2 style={{ fontSize: '1.25rem', marginBottom: '1.5rem' }}>Managed Seller Applications</h2>
+            
+            <div className="glass-card">
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Business Name</th>
+                      <th>Applicant Email</th>
+                      <th>Phone</th>
+                      <th>Location</th>
+                      <th>GSTIN</th>
+                      <th>Applied Date</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {applications.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+                          No seller applications found.
+                        </td>
+                      </tr>
+                    ) : (
+                      applications.map(app => (
+                        <tr key={app.id}>
+                          <td style={{ fontWeight: 500 }}>
+                            <div>{app.businessName}</div>
+                            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Type: {app.businessType || 'Individual'}</div>
+                          </td>
+                          <td>{app.user.email}</td>
+                          <td>{app.phoneNumber}</td>
+                          <td>{app.city}, {app.state}</td>
+                          <td>{app.gstin || 'Not provided'}</td>
+                          <td>{new Date(app.createdAt).toLocaleDateString()}</td>
+                          <td>
+                            <span className={`badge ${app.verificationStatus === 'APPROVED' ? 'badge-success' : app.verificationStatus === 'REJECTED' ? 'badge-danger' : 'badge-warning'}`}>
+                              {app.verificationStatus}
+                            </span>
+                          </td>
+                          <td>
+                            <button 
+                              className="btn btn-secondary" 
+                              style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', display: 'flex', gap: '0.25rem' }} 
+                              onClick={() => { setSelectedApp(app); setIsAppModalOpen(true); }}
+                            >
+                              <Eye size={12} /> Review
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Seller Application Review Modal */}
+            {isAppModalOpen && selectedApp && (
+              <div className="modal-backdrop" style={{ display: 'flex', zIndex: 1000 }}>
+                <div className="modal-content" style={{ maxWidth: '650px', width: '90%' }}>
+                  <div className="modal-header">
+                    <h2>Review Application: {selectedApp.businessName}</h2>
+                    <button 
+                      style={{ background: 'none', border: 'none', color: '#fff', fontSize: '1.5rem', cursor: 'pointer' }} 
+                      onClick={() => { setIsAppModalOpen(false); setSelectedApp(null); setRejectionReason(''); }}
+                    >
+                      &times;
+                    </button>
+                  </div>
+                  <div className="modal-body" style={{ color: 'var(--text-primary)' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem', marginBottom: '1.5rem' }}>
+                      <div>
+                        <p><strong>Business Name:</strong> {selectedApp.businessName}</p>
+                        <p><strong>Business Type:</strong> {selectedApp.businessType || 'Individual'}</p>
+                        <p><strong>Applicant Email:</strong> {selectedApp.user.email}</p>
+                        <p><strong>Mobile Number:</strong> {selectedApp.phoneNumber}</p>
+                        <p><strong>GSTIN Number:</strong> {selectedApp.gstin || 'Not provided'}</p>
+                        <p><strong>PAN Number:</strong> {selectedApp.pan || 'Not provided'}</p>
+                      </div>
+                      <div>
+                        <p><strong>Street Address:</strong> {selectedApp.address}</p>
+                        <p><strong>Village / Town:</strong> {selectedApp.city}</p>
+                        <p><strong>District:</strong> {selectedApp.district}</p>
+                        <p><strong>State:</strong> {selectedApp.state}</p>
+                        <p><strong>PIN Code:</strong> {selectedApp.postalCode}</p>
+                        <p><strong>Submitted At:</strong> {new Date(selectedApp.createdAt).toLocaleString()}</p>
+                      </div>
+                    </div>
+
+                    <div style={{ marginBottom: '1.5rem', backgroundColor: '#f9fafb', padding: '1rem', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
+                      <h4 style={{ fontSize: '0.9rem', marginBottom: '0.25rem' }}>Business Description</h4>
+                      <p style={{ fontSize: '0.85rem', color: '#4b5563', lineHeight: 1.5, margin: 0 }}>
+                        {selectedApp.description || 'No description supplied by the applicant.'}
+                      </p>
+                    </div>
+
+                    <div style={{ marginBottom: '1.5rem' }}>
+                      <p>
+                        <strong>Current Status:</strong>{' '}
+                        <span className={`badge ${selectedApp.verificationStatus === 'APPROVED' ? 'badge-success' : selectedApp.verificationStatus === 'REJECTED' ? 'badge-danger' : 'badge-warning'}`}>
+                          {selectedApp.verificationStatus}
+                        </span>
+                      </p>
+                      {selectedApp.rejectionReason && (
+                        <p style={{ color: 'var(--text-danger)' }}>
+                          <strong>Previous Rejection Reason:</strong> {selectedApp.rejectionReason}
+                        </p>
+                      )}
+                    </div>
+
+                    {selectedApp.verificationStatus === 'PENDING' && (
+                      <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+                        <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                          <label className="form-label">Rejection Reason * (Required only if rejecting)</label>
+                          <textarea 
+                            className="form-control" 
+                            style={{ minHeight: '60px' }} 
+                            placeholder="Enter the reason why this application is being rejected..." 
+                            value={rejectionReason} 
+                            onChange={(e) => setRejectionReason(e.target.value)}
+                          />
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
+                          <button 
+                            className="btn btn-danger" 
+                            style={{ backgroundColor: 'var(--text-danger)' }}
+                            onClick={() => handleRejectApp(selectedApp.id)}
+                          >
+                            Reject Application
+                          </button>
+                          <button 
+                            className="btn btn-primary"
+                            onClick={() => handleApproveApp(selectedApp.id)}
+                          >
+                            Approve & Make Seller
+                          </button>
                         </div>
                       </div>
                     )}
