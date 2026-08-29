@@ -118,6 +118,7 @@ model Address {
   postalCode   String
   country      String   @default("India")
   isDefault    Boolean  @default(false)
+  isDeleted    Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   orders       Order[]

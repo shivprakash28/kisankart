@@ -10,6 +10,7 @@ describe('Shopping & Orders API Tests (Phase 4)', () => {
   let seller1ProductId: number;
   let seller2ProductId: number;
   let orderId: number;
+  let testAddressId: number;
 
   const seededFarmer = { email: 'farmer@kisankart.com', password: 'KisanKart@123' };
   const seededSeller1 = { email: 'seller@kisankart.com', password: 'KisanKart@123' };
@@ -44,6 +45,30 @@ describe('Shopping & Orders API Tests (Phase 4)', () => {
     // Set stock levels for consistent tests
     await prisma.inventory.update({ where: { productId: seller1ProductId }, data: { stock: 10 } });
     await prisma.inventory.update({ where: { productId: seller2ProductId }, data: { stock: 5 } });
+
+    // Ensure farmer has at least one valid address
+    const user = await prisma.user.findUnique({
+      where: { email: seededFarmer.email },
+    });
+    let address = await prisma.address.findFirst({
+      where: { userId: user!.id, isDeleted: false },
+    });
+    if (!address) {
+      address = await prisma.address.create({
+        data: {
+          userId: user!.id,
+          fullName: 'Test Farmer',
+          mobileNumber: '9876543210',
+          street: '123 Farmer St',
+          city: 'Pune',
+          state: 'Maharashtra',
+          postalCode: '411001',
+          isDefault: false,
+          isDeleted: false,
+        },
+      });
+    }
+    testAddressId = address.id;
 
     // Clean cart and wishlist for farmer
     const cart = await prisma.cart.findUnique({ where: { userId: fRes.body.data.user.id } });
@@ -159,7 +184,7 @@ describe('Shopping & Orders API Tests (Phase 4)', () => {
       const res = await request(app)
         .post('/api/orders')
         .set('Authorization', `Bearer ${farmerToken}`)
-        .send({}); // Uses default address
+        .send({ addressId: testAddressId });
 
       expect(res.status).toBe(201);
       expect(res.body.data.order).toHaveProperty('id');

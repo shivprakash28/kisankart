@@ -15,7 +15,7 @@ export const wishlistSchema = z.object({
 });
 
 export const orderCreateSchema = z.object({
-  addressId: z.number().int().positive().optional(), // If omitted, default address will be used
+  addressId: z.number({ required_error: 'addressId is required' }).int().positive(),
 });
 
 export const orderStatusUpdateSchema = z.object({

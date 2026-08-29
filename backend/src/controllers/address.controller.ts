@@ -10,7 +10,7 @@ export const getAddresses = async (req: Request, res: Response): Promise<void> =
     }
 
     const addresses = await prisma.address.findMany({
-      where: { userId: req.user.id },
+      where: { userId: req.user.id, isDeleted: false },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -39,21 +39,6 @@ export const createAddress = async (req: Request, res: Response): Promise<void> 
 
     const data = parsed.data;
 
-    // Check if this is the user's first address
-    const existingCount = await prisma.address.count({
-      where: { userId: req.user.id },
-    });
-
-    const isDefault = existingCount === 0 ? true : !!data.isDefault;
-
-    // If setting as default, unset all others
-    if (isDefault) {
-      await prisma.address.updateMany({
-        where: { userId: req.user.id },
-        data: { isDefault: false },
-      });
-    }
-
     const address = await prisma.address.create({
       data: {
         userId: req.user.id,
@@ -65,7 +50,8 @@ export const createAddress = async (req: Request, res: Response): Promise<void> 
         district: data.district,
         state: data.state,
         postalCode: data.postalCode,
-        isDefault,
+        isDefault: false,
+        isDeleted: false,
       },
     });
 
@@ -96,7 +82,7 @@ export const updateAddress = async (req: Request, res: Response): Promise<void> 
 
     // Verify ownership
     const existing = await prisma.address.findFirst({
-      where: { id: addressId, userId: req.user.id },
+      where: { id: addressId, userId: req.user.id, isDeleted: false },
     });
 
     if (!existing) {
@@ -112,14 +98,6 @@ export const updateAddress = async (req: Request, res: Response): Promise<void> 
 
     const data = parsed.data;
 
-    // If changing isDefault to true, unset others
-    if (data.isDefault === true) {
-      await prisma.address.updateMany({
-        where: { userId: req.user.id },
-        data: { isDefault: false },
-      });
-    }
-
     const address = await prisma.address.update({
       where: { id: addressId },
       data: {
@@ -131,7 +109,7 @@ export const updateAddress = async (req: Request, res: Response): Promise<void> 
         district: data.district !== undefined ? data.district : existing.district,
         state: data.state !== undefined ? data.state : existing.state,
         postalCode: data.postalCode !== undefined ? data.postalCode : existing.postalCode,
-        isDefault: data.isDefault !== undefined ? data.isDefault : existing.isDefault,
+        isDefault: false,
       },
     });
 
@@ -162,7 +140,7 @@ export const deleteAddress = async (req: Request, res: Response): Promise<void> 
 
     // Verify ownership
     const existing = await prisma.address.findFirst({
-      where: { id: addressId, userId: req.user.id },
+      where: { id: addressId, userId: req.user.id, isDeleted: false },
     });
 
     if (!existing) {
@@ -170,21 +148,17 @@ export const deleteAddress = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    await prisma.address.delete({
-      where: { id: addressId },
-    });
-
-    // If deleted address was default, make another address default if available
-    if (existing.isDefault) {
-      const nextAddress = await prisma.address.findFirst({
-        where: { userId: req.user.id },
+    // Try to hard-delete first
+    try {
+      await prisma.address.delete({
+        where: { id: addressId },
       });
-      if (nextAddress) {
-        await prisma.address.update({
-          where: { id: nextAddress.id },
-          data: { isDefault: true },
-        });
-      }
+    } catch (err: any) {
+      // Fall back to soft-delete if referenced by an order
+      await prisma.address.update({
+        where: { id: addressId },
+        data: { isDeleted: true },
+      });
     }
 
     res.status(200).json({

@@ -423,15 +423,13 @@ export default function App() {
         const addrList = json.data.addresses || [];
         setAddresses(addrList);
         
-        // Auto-select default or first address if none is selected
-        const defaultAddr = addrList.find((a: any) => a.isDefault);
-        if (defaultAddr) {
-          setSelectedAddressId(defaultAddr.id);
-        } else if (addrList.length > 0) {
-          setSelectedAddressId(addrList[0].id);
-        } else {
-          setSelectedAddressId(null);
-        }
+        // Do NOT automatically select any address. Keep selectedAddressId only if it still exists.
+        setSelectedAddressId(prev => {
+          if (prev && addrList.some((a: any) => a.id === prev)) {
+            return prev;
+          }
+          return null;
+        });
       }
     } catch (err) {
       console.error('Addresses fetch failed:', err);
@@ -723,7 +721,7 @@ export default function App() {
   const handlePlaceOrder = async () => {
     if (!token) return;
     if (!selectedAddressId) {
-      Alert.alert('Delivery Address Required', 'Please select or add a delivery address first.');
+      Alert.alert('Delivery Address Required', 'Please select a delivery address before placing your order.');
       return;
     }
     try {
@@ -1496,35 +1494,68 @@ export default function App() {
                     
                     {/* Left details */}
                     <View style={{ flex: 2 }}>
-                      <Text style={styles.detailSectionTitle}>1. Delivery Location Address</Text>
+                      <Text style={styles.detailSectionTitle}>1. Delivery Address</Text>
                       {loadingAddresses ? (
                         <ActivityIndicator size="small" color="#2d6a4f" style={{ marginVertical: 12 }} />
                       ) : !showAddressForm ? (
                         <View>
-                          {addresses.map((a) => (
-                            <TouchableOpacity 
-                              key={a.id} 
-                              style={[styles.addressCard, selectedAddressId === a.id && styles.addressCardActive]}
-                              onPress={() => setSelectedAddressId(a.id)}
-                            >
-                              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                          {addresses.map((a) => {
+                            const isSel = selectedAddressId === a.id;
+                            return (
+                              <View 
+                                key={a.id} 
+                                style={[styles.addressCard, isSel && styles.addressCardActive]}
+                              >
+                                {isSel && (
+                                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+                                    <Text style={{ color: '#2d6a4f', fontWeight: 'bold', fontSize: 13 }}>✓ Selected</Text>
+                                  </View>
+                                )}
                                 <Text style={styles.addressCardName}>{a.fullName}</Text>
-                                {a.isDefault && <Text style={styles.defaultBadge}>Default</Text>}
+                                <Text style={styles.addressCardText}>📞 {a.mobileNumber}</Text>
+                                <Text style={styles.addressCardText}>{a.street}{a.street2 ? `, ${a.street2}` : ''}</Text>
+                                <Text style={styles.addressCardText}>{a.city}, {a.district || ''}, {a.state} - {a.postalCode}</Text>
+                                
+                                <View style={styles.addressActionRow}>
+                                  <TouchableOpacity 
+                                    style={[
+                                      styles.submitBtn, 
+                                      { height: 30, paddingHorizontal: 12, marginTop: 0, flex: 0 },
+                                      isSel && { backgroundColor: '#e9f5ed', borderWidth: 1, borderColor: '#d8f3dc' }
+                                    ]}
+                                    onPress={() => setSelectedAddressId(a.id)}
+                                  >
+                                    <Text style={[styles.submitBtnText, { fontSize: 11 }, isSel && { color: '#2d6a4f' }]}>
+                                      {isSel ? 'Selected' : 'Select Address'}
+                                    </Text>
+                                  </TouchableOpacity>
+
+                                  <TouchableOpacity 
+                                    style={{ justifyContent: 'center' }}
+                                    onPress={(e: any) => { e.stopPropagation(); openEditAddressForm(a); }}
+                                  >
+                                    <Text style={styles.addressActionTextEdit}>Edit</Text>
+                                  </TouchableOpacity>
+                                  
+                                  <TouchableOpacity 
+                                    style={{ justifyContent: 'center' }}
+                                    onPress={(e: any) => {
+                                      e.stopPropagation();
+                                      if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+                                        if (window.confirm('Are you sure you want to delete this address?')) {
+                                          handleDeleteAddress(a.id);
+                                        }
+                                      } else {
+                                        handleDeleteAddress(a.id);
+                                      }
+                                    }}
+                                  >
+                                    <Text style={styles.addressActionTextDelete}>Delete</Text>
+                                  </TouchableOpacity>
+                                </View>
                               </View>
-                              <Text style={styles.addressCardText}>📞 {a.mobileNumber}</Text>
-                              <Text style={styles.addressCardText}>{a.street}{a.street2 ? `, ${a.street2}` : ''}</Text>
-                              <Text style={styles.addressCardText}>{a.city}, {a.district || ''}, {a.state} - {a.postalCode}</Text>
-                              
-                              <View style={styles.addressActionRow}>
-                                <TouchableOpacity onPress={(e: any) => { e.stopPropagation(); openEditAddressForm(a); }}>
-                                  <Text style={styles.addressActionTextEdit}>✏️ Edit</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity onPress={(e: any) => { e.stopPropagation(); handleDeleteAddress(a.id); }}>
-                                  <Text style={styles.addressActionTextDelete}>🗑️ Delete</Text>
-                                </TouchableOpacity>
-                              </View>
-                            </TouchableOpacity>
-                          ))}
+                            );
+                          })}
 
                           {addresses.length === 0 && (
                             <View style={styles.addressRequiredBox}>
@@ -1535,11 +1566,11 @@ export default function App() {
                           )}
 
                           <TouchableOpacity style={styles.addAddressBtn} onPress={openAddAddressForm}>
-                            <Text style={styles.addAddressBtnText}>➕ Add New Delivery Address</Text>
+                            <Text style={styles.addAddressBtnText}>➕ Add New Address</Text>
                           </TouchableOpacity>
                         </View>
                       ) : (
-                        // Address Addition / Modification Form
+                        // Address Addition / Modification Form (Without default checkbox)
                         <View style={styles.addressFormCard}>
                           <Text style={styles.addressFormTitle}>
                             {editingAddressId ? '✏️ Edit Delivery Address' : '➕ Add Delivery Address'}
@@ -1641,15 +1672,6 @@ export default function App() {
                             </View>
                           </View>
 
-                          <TouchableOpacity 
-                            style={styles.defaultCheckboxRow} 
-                            onPress={() => setAddrIsDefault(!addrIsDefault)}
-                            activeOpacity={0.8}
-                          >
-                            <Text style={{ fontSize: 16, marginRight: 8 }}>{addrIsDefault ? '✅' : '⬜'}</Text>
-                            <Text style={styles.defaultCheckboxLabel}>Set as default delivery address</Text>
-                          </TouchableOpacity>
-
                           {addressFormError && (
                             <Text style={styles.addressFormErrorText}>{addressFormError}</Text>
                           )}
@@ -1682,7 +1704,21 @@ export default function App() {
                       <View style={[styles.totalRow, { borderTopWidth: 1, borderColor: '#e5e7eb', paddingTop: 10, marginTop: 10 }]}><Text style={[styles.totalLabel, { fontWeight: 'bold', color: '#111827' }]}>Amount Payable</Text><Text style={[styles.totalVal, { fontWeight: 'bold', color: '#2d6a4f', fontSize: 16 }]}>₹{cartTotals.total}</Text></View>
                       <Text style={{ color: '#6b7280', fontSize: 11, textAlign: 'center', marginTop: 12 }}>Method: TEST SANDBOX (No charge applied)</Text>
                       
-                      <TouchableOpacity style={[styles.submitBtn, { marginTop: 20 }]} onPress={handlePlaceOrder}>
+                      {!selectedAddressId && (
+                        <Text style={{ color: '#ef4444', fontSize: 12, fontWeight: 'bold', marginTop: 12, textAlign: 'center' }}>
+                          ⚠️ Please select a delivery address before placing your order.
+                        </Text>
+                      )}
+
+                      <TouchableOpacity 
+                        style={[
+                          styles.submitBtn, 
+                          { marginTop: 20 },
+                          !selectedAddressId && { backgroundColor: '#9ca3af' }
+                        ]} 
+                        onPress={handlePlaceOrder}
+                        disabled={!selectedAddressId}
+                      >
                         <Text style={styles.submitBtnText}>Place Sandbox Order 🚜</Text>
                       </TouchableOpacity>
                     </View>

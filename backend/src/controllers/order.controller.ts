@@ -36,26 +36,14 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
     }
 
     // 2. Get delivery address
-    let address;
-    if (addressId) {
-      address = await prisma.address.findFirst({
-        where: { id: addressId, userId: req.user.id },
-      });
-    } else {
-      address = await prisma.address.findFirst({
-        where: { userId: req.user.id, isDefault: true },
-      });
-      if (!address) {
-        address = await prisma.address.findFirst({
-          where: { userId: req.user.id },
-        });
-      }
-    }
+    const address = await prisma.address.findFirst({
+      where: { id: addressId, userId: req.user.id, isDeleted: false },
+    });
 
     if (!address) {
       res.status(400).json({
         status: 'error',
-        message: 'No delivery address found. Please add an address to complete your checkout.',
+        message: 'The selected delivery address is invalid or does not belong to your account.',
       });
       return;
     }
