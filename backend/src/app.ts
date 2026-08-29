@@ -16,9 +16,11 @@ const app = express();
 app.use(cors({
   origin: (origin, callback) => {
     const allowedOrigins = [
-      'http://localhost:5173', // Seller Portal
-      'http://localhost:5174', // Admin Portal
-      'http://localhost:8081'  // Farmer Web
+      'http://localhost:5173',
+      'http://localhost:5174',
+      'http://localhost:8081',
+      'http://localhost:8082',
+      'http://localhost:8083'
     ];
 
     if (!origin || allowedOrigins.includes(origin)) {
@@ -27,7 +29,7 @@ app.use(cors({
       callback(new Error('Not allowed by CORS'));
     }
   },
-  credentials: true,
+  credentials: true
 }));
 
 app.use(express.json());

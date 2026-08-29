@@ -69,85 +69,140 @@ interface Order {
 const API_BASE_URL = 'http://localhost:5000/api';
 
 // Categorized high-definition Unsplash images mapper to solve mismatched placeholders
+// Categorized high-definition Unsplash images mapper to solve mismatched placeholders
 const getProductImage = (product: Product): string => {
-  if (product.images && product.images.length > 0 && product.images[0].imageUrl) {
-    const imgUrl = product.images[0].imageUrl;
-    // Filter out mock placeholder names
-    if (!imgUrl.includes('chocolate') && !imgUrl.includes('placeholder') && !imgUrl.includes('generic')) {
-      return imgUrl;
-    }
-  }
-
-  const name = product.name.toLowerCase();
-  const desc = product.description.toLowerCase();
+  const name = (product.name || '').toLowerCase();
+  const desc = (product.description || '').toLowerCase();
   const cat = (product.subcategory?.category?.name || '').toLowerCase();
+  const subcat = (product.subcategory?.name || '').toLowerCase();
 
-  // Seeds
-  if (name.includes('tomato')) {
+  // 1. Keyword Matching Priority (Name / Description / Subcategory / Category)
+  
+  // Tomato
+  if (name.includes('tomato') || desc.includes('tomato')) {
     return 'https://images.unsplash.com/photo-1592841200221-a6898f307baa?w=600&auto=format&fit=crop&q=80';
   }
+  // Wheat
   if (name.includes('wheat') || desc.includes('wheat')) {
     return 'https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?w=600&auto=format&fit=crop&q=80';
   }
+  // Cotton
   if (name.includes('cotton') || desc.includes('cotton')) {
     return 'https://images.unsplash.com/photo-1594900010831-7782627e7f7f?w=600&auto=format&fit=crop&q=80';
   }
-  if (name.includes('rice') || name.includes('paddy') || desc.includes('paddy') || name.includes('basmati')) {
+  // Rice / Paddy / Basmati
+  if (
+    name.includes('rice') || name.includes('paddy') || name.includes('basmati') ||
+    desc.includes('rice') || desc.includes('paddy') || desc.includes('basmati')
+  ) {
     return 'https://images.unsplash.com/photo-1536420124982-bd971b44f2e0?w=600&auto=format&fit=crop&q=80';
   }
-  if (name.includes('maize') || name.includes('corn') || desc.includes('corn')) {
+  // Maize / Corn
+  if (
+    name.includes('maize') || name.includes('corn') ||
+    desc.includes('maize') || desc.includes('corn')
+  ) {
     return 'https://images.unsplash.com/photo-1551754626-7ed7eed26db3?w=600&auto=format&fit=crop&q=80';
   }
 
-  // Fertilizers
+  // NPK
   if (name.includes('npk') || desc.includes('npk')) {
     return 'https://images.unsplash.com/photo-1628352081506-83c43123ed6d?w=600&auto=format&fit=crop&q=80';
   }
-  if (name.includes('dap') || desc.includes('dap')) {
-    return 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?w=600&auto=format&fit=crop&q=80';
-  }
-  if (name.includes('fertilizer') || desc.includes('fertilizer') || name.includes('urea') || desc.includes('urea')) {
+  // DAP / Urea / Fertilizer
+  if (
+    name.includes('dap') || name.includes('urea') || name.includes('fertilizer') ||
+    desc.includes('dap') || desc.includes('urea') || desc.includes('fertilizer')
+  ) {
     return 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?w=600&auto=format&fit=crop&q=80';
   }
 
-  // Crop Protection
-  if (name.includes('neem') || name.includes('pesticide') || name.includes('protection') || name.includes('fungicide')) {
+  // Neem / Pesticide / Fungicide / Herbicide / Protection
+  if (
+    name.includes('neem') || name.includes('pesticide') || name.includes('fungicide') || name.includes('herbicide') || name.includes('protection') ||
+    desc.includes('neem') || desc.includes('pesticide') || desc.includes('fungicide') || desc.includes('herbicide') || desc.includes('protection')
+  ) {
     return 'https://images.unsplash.com/photo-1563514223727-6fc964d3aa6a?w=600&auto=format&fit=crop&q=80';
   }
 
-  // Machinery & Tools
-  if (name.includes('sprayer') || desc.includes('sprayer') || name.includes('knapsack')) {
+  // Sprayer / Knapsack
+  if (
+    name.includes('sprayer') || name.includes('knapsack') ||
+    desc.includes('sprayer') || desc.includes('knapsack')
+  ) {
     return 'https://images.unsplash.com/photo-1599940824399-b87987ceb72a?w=600&auto=format&fit=crop&q=80';
   }
-  if (name.includes('rotavator') || name.includes('tiller') || name.includes('machinery') || desc.includes('tractor')) {
-    return 'https://images.unsplash.com/photo-1595107380183-16279f1fb93e?w=600&auto=format&fit=crop&q=80';
-  }
 
-  // Irrigation
-  if (name.includes('drip') || desc.includes('irrigation pipe') || name.includes('pipe')) {
-    return 'https://images.unsplash.com/photo-1463123081488-729f6db8025a?w=600&auto=format&fit=crop&q=80';
-  }
-  if (name.includes('sprinkler') || desc.includes('sprinkler')) {
-    return 'https://images.unsplash.com/photo-1516253593875-bd7ba052fbc5?w=600&auto=format&fit=crop&q=80';
-  }
-  if (name.includes('water pump') || name.includes('pump') || desc.includes('pump')) {
+  // Water pump / Pump
+  if (
+    name.includes('water pump') || name.includes('pump') ||
+    desc.includes('water pump') || desc.includes('pump')
+  ) {
     return 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=600&auto=format&fit=crop&q=80';
   }
 
-  // Materials
-  if (name.includes('mulching') || name.includes('mulch') || desc.includes('mulch')) {
+  // Tractor / Rotavator / Tiller / Machinery
+  if (
+    name.includes('tractor') || name.includes('rotavator') || name.includes('tiller') || name.includes('machinery') ||
+    desc.includes('tractor') || desc.includes('rotavator') || desc.includes('tiller') || desc.includes('machinery')
+  ) {
+    return 'https://images.unsplash.com/photo-1595107380183-16279f1fb93e?w=600&auto=format&fit=crop&q=80';
+  }
+
+  // Drip / Irrigation / Pipe / Sprinkler
+  if (
+    name.includes('drip') || name.includes('irrigation') || name.includes('pipe') || name.includes('sprinkler') ||
+    desc.includes('drip') || desc.includes('irrigation') || desc.includes('pipe') || desc.includes('sprinkler')
+  ) {
+    return 'https://images.unsplash.com/photo-1463123081488-729f6db8025a?w=600&auto=format&fit=crop&q=80';
+  }
+
+  // Mulch / Mulching / Shade net / Greenhouse / Sheet
+  if (
+    name.includes('mulch') || name.includes('mulching') || name.includes('shade net') || name.includes('greenhouse') || name.includes('sheet') ||
+    desc.includes('mulch') || desc.includes('mulching') || desc.includes('shade net') || desc.includes('greenhouse') || desc.includes('sheet')
+  ) {
     return 'https://images.unsplash.com/photo-1615485290382-441e4d049cb5?w=600&auto=format&fit=crop&q=80';
   }
 
-  // Categories Fallback
-  if (cat.includes('seed')) return 'https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?w=600&auto=format&fit=crop&q=80';
-  if (cat.includes('fertilizer')) return 'https://images.unsplash.com/photo-1628352081506-83c43123ed6d?w=600&auto=format&fit=crop&q=80';
-  if (cat.includes('protection') || cat.includes('pesticide')) return 'https://images.unsplash.com/photo-1563514223727-6fc964d3aa6a?w=600&auto=format&fit=crop&q=80';
-  if (cat.includes('tool')) return 'https://images.unsplash.com/photo-1599940824399-b87987ceb72a?w=600&auto=format&fit=crop&q=80';
-  if (cat.includes('machinery')) return 'https://images.unsplash.com/photo-1595107380183-16279f1fb93e?w=600&auto=format&fit=crop&q=80';
-  if (cat.includes('irrigation')) return 'https://images.unsplash.com/photo-1516253593875-bd7ba052fbc5?w=600&auto=format&fit=crop&q=80';
-  if (cat.includes('material')) return 'https://images.unsplash.com/photo-1615485290382-441e4d049cb5?w=600&auto=format&fit=crop&q=80';
+  // 2. Valid Database Image Priority
+  if (product.images && product.images.length > 0 && product.images[0]?.imageUrl) {
+    const dbUrl = product.images[0].imageUrl;
+    const lowerUrl = dbUrl.toLowerCase();
+    if (
+      dbUrl.trim() !== '' &&
+      !lowerUrl.includes('chocolate') &&
+      !lowerUrl.includes('placeholder') &&
+      !lowerUrl.includes('generic')
+    ) {
+      return dbUrl;
+    }
+  }
 
+  // 3. Category Fallbacks if no keywords matched
+  if (cat.includes('seed') || subcat.includes('seed')) {
+    return 'https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?w=600&auto=format&fit=crop&q=80';
+  }
+  if (cat.includes('fertilizer') || subcat.includes('fertilizer')) {
+    return 'https://images.unsplash.com/photo-1628352081506-83c43123ed6d?w=600&auto=format&fit=crop&q=80';
+  }
+  if (cat.includes('protection') || cat.includes('pesticide') || subcat.includes('protection') || subcat.includes('pesticide')) {
+    return 'https://images.unsplash.com/photo-1563514223727-6fc964d3aa6a?w=600&auto=format&fit=crop&q=80';
+  }
+  if (cat.includes('tool') || subcat.includes('tool')) {
+    return 'https://images.unsplash.com/photo-1599940824399-b87987ceb72a?w=600&auto=format&fit=crop&q=80';
+  }
+  if (cat.includes('machinery') || subcat.includes('machinery')) {
+    return 'https://images.unsplash.com/photo-1595107380183-16279f1fb93e?w=600&auto=format&fit=crop&q=80';
+  }
+  if (cat.includes('irrigation') || subcat.includes('irrigation')) {
+    return 'https://images.unsplash.com/photo-1516253593875-bd7ba052fbc5?w=600&auto=format&fit=crop&q=80';
+  }
+  if (cat.includes('material') || subcat.includes('material')) {
+    return 'https://images.unsplash.com/photo-1615485290382-441e4d049cb5?w=600&auto=format&fit=crop&q=80';
+  }
+
+  // 4. Final Fallback
   return 'https://images.unsplash.com/photo-1464226184884-fa280b87c3a9?w=600&auto=format&fit=crop&q=80';
 };
 
@@ -194,6 +249,7 @@ export default function App() {
   const [maxPrice, setMaxPrice] = useState('');
   const [selectedBrand, setSelectedBrand] = useState('');
   const [showFilterPanel, setShowFilterPanel] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
 
   // Cart & Wishlist state
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
@@ -801,29 +857,36 @@ export default function App() {
                   )}
                 </View>
 
-                {/* Categories strip */}
-                <Text style={styles.sectionTitle}>Shop by Category</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesScroll}>
-                  <TouchableOpacity 
-                    style={[styles.categoryCard, selectedCatId === null && styles.categoryCardActive]} 
-                    onPress={() => setSelectedCatId(null)}
+                {/* Categories Section */}
+                <View style={styles.categorySection}>
+                  <Text style={styles.sectionTitle}>Shop by Category</Text>
+                  <ScrollView 
+                    horizontal 
+                    showsHorizontalScrollIndicator={false} 
+                    style={styles.categoriesScroll}
+                    contentContainerStyle={styles.categoriesContent}
                   >
-                    <Text style={[styles.categoryText, selectedCatId === null && styles.categoryTextActive]}>
-                      🌾 All Catalog
-                    </Text>
-                  </TouchableOpacity>
-                  {categories.map((cat) => (
                     <TouchableOpacity 
-                      key={cat.id} 
-                      style={[styles.categoryCard, selectedCatId === cat.id && styles.categoryCardActive]} 
-                      onPress={() => setSelectedCatId(cat.id)}
+                      style={[styles.categoryCard, selectedCatId === null && styles.categoryCardActive]} 
+                      onPress={() => setSelectedCatId(null)}
                     >
-                      <Text style={[styles.categoryText, selectedCatId === cat.id && styles.categoryTextActive]}>
-                        {getCategoryEmoji(cat.name)} {cat.name}
+                      <Text style={[styles.categoryText, selectedCatId === null && styles.categoryTextActive]}>
+                        🌾 All Catalog
                       </Text>
                     </TouchableOpacity>
-                  ))}
-                </ScrollView>
+                    {categories.map((cat) => (
+                      <TouchableOpacity 
+                        key={cat.id} 
+                        style={[styles.categoryCard, selectedCatId === cat.id && styles.categoryCardActive]} 
+                        onPress={() => setSelectedCatId(cat.id)}
+                      >
+                        <Text style={[styles.categoryText, selectedCatId === cat.id && styles.categoryTextActive]}>
+                          {getCategoryEmoji(cat.name)} {cat.name}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
 
                 {catalogError && (
                   <View style={styles.errorBox}><Text style={styles.errorText}>{catalogError}</Text></View>
@@ -912,9 +975,20 @@ export default function App() {
                           const cardWidth = isDesktop ? '23.5%' : isTablet ? '48.5%' : '100%';
 
                           return (
-                            <View key={p.id} style={[styles.productCard, { width: cardWidth }]}>
+                            <TouchableOpacity 
+                              key={p.id} 
+                              style={[styles.productCard, { width: cardWidth }]}
+                              activeOpacity={0.95}
+                              onPress={() => handleProductSelect(p.id)}
+                            >
                               <View style={{ position: 'relative' }}>
-                                <Image source={{ uri: image }} style={styles.productImage} />
+                                <Image 
+                                  source={{ uri: failedImages[p.id] ? 'https://images.unsplash.com/photo-1464226184884-fa280b87c3a9?w=600&auto=format&fit=crop&q=80' : image }} 
+                                  style={styles.productImage} 
+                                  onError={() => {
+                                    setFailedImages(prev => ({ ...prev, [p.id]: true }));
+                                  }}
+                                />
                                 {p.discountPrice && (
                                   <View style={styles.discountBadge}>
                                     <Text style={styles.discountBadgeText}>{discountPercent}% OFF</Text>
@@ -922,7 +996,12 @@ export default function App() {
                                 )}
                                 <TouchableOpacity 
                                   style={styles.wishlistHeartBtn} 
-                                  onPress={() => handleWishlistToggle(p.id)}
+                                  onPress={(e: any) => {
+                                    if (e && typeof e.stopPropagation === 'function') {
+                                      e.stopPropagation();
+                                    }
+                                    handleWishlistToggle(p.id);
+                                  }}
                                 >
                                   <Text style={{ fontSize: 18 }}>{isWish ? '❤️' : '🤍'}</Text>
                                 </TouchableOpacity>
@@ -957,7 +1036,12 @@ export default function App() {
                                 <View style={{ gap: 8, marginTop: 12 }}>
                                   <TouchableOpacity 
                                     style={[styles.submitBtn, { height: 34, marginTop: 0 }, !p.availability && { backgroundColor: '#9ca3af' }]} 
-                                    onPress={() => handleAddToCart(p.id, 1)}
+                                    onPress={(e: any) => {
+                                      if (e && typeof e.stopPropagation === 'function') {
+                                        e.stopPropagation();
+                                      }
+                                      handleAddToCart(p.id, 1);
+                                    }}
                                     disabled={!p.availability}
                                   >
                                     <Text style={[styles.submitBtnText, { fontSize: 12 }]}>Add to Cart</Text>
@@ -971,7 +1055,7 @@ export default function App() {
                                   </TouchableOpacity>
                                 </View>
                               </View>
-                            </View>
+                            </TouchableOpacity>
                           );
                         })}
                         {products.length === 0 && (
@@ -1001,8 +1085,11 @@ export default function App() {
                       {/* Product Image on left */}
                       <View style={{ flex: 1, alignItems: 'center' }}>
                         <Image 
-                          source={{ uri: getProductImage(selectedProductDetails) }} 
+                          source={{ uri: failedImages[selectedProductDetails.id] ? 'https://images.unsplash.com/photo-1464226184884-fa280b87c3a9?w=600&auto=format&fit=crop&q=80' : getProductImage(selectedProductDetails) }} 
                           style={styles.detailImage} 
+                          onError={() => {
+                            setFailedImages(prev => ({ ...prev, [selectedProductDetails!.id]: true }));
+                          }}
                         />
                       </View>
 
@@ -1087,7 +1174,7 @@ export default function App() {
               <View style={[styles.wishlistGrid, { flexDirection: 'column' }]}>
                 {wishlistItems.map((item) => (
                   <View key={item.id} style={styles.wishlistRow}>
-                    <Image source={{ uri: getProductImage(item.product) }} style={styles.cartRowImage} />
+                    <Image source={{ uri: failedImages[item.product.id] ? 'https://images.unsplash.com/photo-1464226184884-fa280b87c3a9?w=600&auto=format&fit=crop&q=80' : getProductImage(item.product) }} style={styles.cartRowImage} onError={() => setFailedImages(prev => ({ ...prev, [item.product.id]: true }))} />
                     <View style={{ flex: 1, marginLeft: 16 }}>
                       <Text style={styles.cartItemName}>{item.product.name}</Text>
                       <Text style={styles.cartItemSeller}>Brand: {item.product.brand}</Text>
@@ -1144,7 +1231,7 @@ export default function App() {
                     <View style={{ flex: 2 }}>
                       {cartItems.map((item) => (
                         <View key={item.id} style={styles.wishlistRow}>
-                          <Image source={{ uri: getProductImage(item.product) }} style={styles.cartRowImage} />
+                          <Image source={{ uri: failedImages[item.product.id] ? 'https://images.unsplash.com/photo-1464226184884-fa280b87c3a9?w=600&auto=format&fit=crop&q=80' : getProductImage(item.product) }} style={styles.cartRowImage} onError={() => setFailedImages(prev => ({ ...prev, [item.product.id]: true }))} />
                           <View style={{ flex: 1, marginLeft: 16 }}>
                             <Text numberOfLines={1} style={styles.cartItemName}>{item.product.name}</Text>
                             <Text style={styles.cartItemSeller}>Seller: {item.product.seller?.businessName}</Text>
@@ -1339,7 +1426,7 @@ export default function App() {
                     <Text style={styles.detailSectionTitle}>Products Ordered</Text>
                     {selectedOrderDetails.items.map((item) => (
                       <View key={item.id} style={styles.wishlistRow}>
-                        <Image source={{ uri: getProductImage(item.product) }} style={styles.cartRowImage} />
+                        <Image source={{ uri: failedImages[item.product.id] ? 'https://images.unsplash.com/photo-1464226184884-fa280b87c3a9?w=600&auto=format&fit=crop&q=80' : getProductImage(item.product) }} style={styles.cartRowImage} onError={() => setFailedImages(prev => ({ ...prev, [item.product.id]: true }))} />
                         <View style={{ flex: 1, marginLeft: 16 }}>
                           <Text numberOfLines={1} style={styles.cartItemName}>{item.product.name}</Text>
                           <Text style={styles.cartItemSeller}>Seller: {item.product.seller?.businessName}</Text>
@@ -1702,21 +1789,28 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     marginTop: 10,
   },
+  categorySection: {
+    marginBottom: 24,
+  },
   categoriesScroll: {
-    marginBottom: 20,
+    height: 84,
+    flexGrow: 0,
+  },
+  categoriesContent: {
+    alignItems: 'center',
+    paddingRight: 16,
   },
   categoryCard: {
+    width: 170,
+    height: 72,
+    borderRadius: 12,
     backgroundColor: '#ffffff',
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: '#dfe7e2',
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-    marginRight: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.02,
-    shadowRadius: 4,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
   },
   categoryCardActive: {
     backgroundColor: '#e9f5ed',
