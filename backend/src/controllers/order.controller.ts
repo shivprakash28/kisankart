@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import prisma from '../config/db';
 import { orderCreateSchema, orderStatusUpdateSchema } from '../validators/shopping.validator';
 import { OrderStatus, PaymentStatus, Role } from '@prisma/client';
+import { createRazorpayOrder } from '../services/razorpay.service';
 
 export const createOrder = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -49,6 +50,14 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
     }
 
     // 3. Atomically place order inside a Prisma Transaction
+    const razorpayOrder = await createRazorpayOrder(
+  cart.items.reduce((total, item) => {
+    const price = item.product.discountPrice ?? item.product.price;
+    return total + price * item.quantity;
+  }, 0),
+  `order_${req.user.id}_${Date.now()}`
+);
+
     const order = await prisma.$transaction(async (tx) => {
       let totalAmount = 0;
       const orderItemsData = [];
@@ -95,15 +104,17 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
         },
       });
 
+
+
       await tx.payment.create({
-        data: {
-          orderId: newOrder.id,
-          amount: totalAmount,
-          razorpayOrderId: `MOCK-ORD-${Date.now()}-${newOrder.id}`,
-          razorpayPaymentId: `MOCK-PAY-${Date.now()}-${newOrder.id}`,
-          status: PaymentStatus.PENDING,
-        },
-      });
+      data: {
+              orderId: newOrder.id,
+              amount: totalAmount,
+              razorpayOrderId: razorpayOrder.id,
+              razorpayPaymentId: null,
+              status: PaymentStatus.PENDING,
+            },
+        });
 
       // Reduce Inventory Stock Count and Toggle Availability
       for (const item of cart.items) {
@@ -142,11 +153,18 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
       return newOrder;
     });
 
-    res.status(201).json({
-      status: 'success',
-      message: 'Order created successfully',
-      data: { order },
-    });
+    const payment = await prisma.payment.findFirst({
+  where: { orderId: order.id },
+});
+
+res.status(201).json({
+  status: 'success',
+  message: 'Order created successfully',
+  data: {
+    order,
+    payment,
+  },
+});
   } catch (error: any) {
     console.error('Order Creation Transaction Failure:', error);
     res.status(400).json({ status: 'error', message: error.message || 'Failed to place order' });

@@ -33,3 +33,13 @@ export const registerSchema = z.object({
   message: 'Business name and business address are required for SELLER profile',
   path: ['businessName'],
 });
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().email('Invalid email address'),
+});
+
+export const resetPasswordSchema = z.object({
+  email: z.string().email('Invalid email address'),
+  token: z.string().min(4, 'Reset code or token is required'),
+  newPassword: z.string().min(6, 'Password must be at least 6 characters long'),
+});

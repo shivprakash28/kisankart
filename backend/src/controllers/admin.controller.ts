@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import prisma from '../config/db';
+import bcrypt from 'bcryptjs';
 import { userStatusSchema, sellerStatusSchema, productStatusSchema } from '../validators/admin.validator';
 import { Role, OrderStatus, ProductStatus, VerificationStatus } from '@prisma/client';
 
@@ -651,3 +652,151 @@ export const rejectSellerApplication = async (req: Request, res: Response): Prom
     res.status(500).json({ status: 'error', message: 'Failed to reject seller application' });
   }
 };
+
+export const adminCreateSeller = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { 
+      name, 
+      email, 
+      phoneNumber, 
+      businessName, 
+      businessType, 
+      gstin, 
+      pan,
+      description,
+      street,
+      city,
+      district,
+      state,
+      postalCode,
+      address,
+      password 
+    } = req.body;
+
+    if (!name || !email || !phoneNumber || !businessName || !city || !state || !postalCode || !address) {
+      res.status(400).json({ status: 'error', message: 'All required fields must be supplied' });
+      return;
+    }
+
+    if (phoneNumber.length !== 10) {
+      res.status(400).json({ status: 'error', message: 'Mobile number must be exactly 10 digits' });
+      return;
+    }
+
+    if (postalCode.length !== 6) {
+      res.status(400).json({ status: 'error', message: 'PIN Code must be exactly 6 digits' });
+      return;
+    }
+
+    // Check duplicate email
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      res.status(409).json({ status: 'error', message: 'A user with this email already exists' });
+      return;
+    }
+
+    const plainPassword = password || 'Kisan@123';
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(plainPassword, salt);
+
+    const newSeller = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          email,
+          password: hashedPassword,
+          role: Role.SELLER,
+          isActive: true
+        }
+      });
+
+      const profile = await tx.sellerProfile.create({
+        data: {
+          userId: user.id,
+          businessName,
+          phoneNumber,
+          address,
+          verificationStatus: VerificationStatus.APPROVED,
+          description: description || null,
+          businessType: businessType || 'Individual',
+          street: street || null,
+          city,
+          district: district || null,
+          state,
+          postalCode,
+          rejectionReason: null
+        }
+      });
+
+      return { user, profile };
+    });
+
+    res.status(201).json({
+      status: 'success',
+      message: 'Seller created and approved successfully',
+      data: {
+        sellerId: newSeller.profile.id,
+        email: newSeller.user.email,
+        password: plainPassword
+      }
+    });
+
+  } catch (err: any) {
+    console.error('Admin create seller error:', err);
+    res.status(500).json({ status: 'error', message: 'Failed to create seller' });
+  }
+};
+
+export const removeSeller = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const sellerId = parseInt(req.params.id, 10);
+    if (isNaN(sellerId)) {
+      res.status(400).json({ status: 'error', message: 'Invalid seller ID' });
+      return;
+    }
+
+    const seller = await prisma.sellerProfile.findUnique({
+      where: { id: sellerId },
+      include: { user: true }
+    });
+
+    if (!seller) {
+      res.status(404).json({ status: 'error', message: 'Seller not found' });
+      return;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // 1. Deactivate User Account
+      await tx.user.update({
+        where: { id: seller.userId },
+        data: { isActive: false }
+      });
+
+      // 2. Reject/Deactivate Seller Profile status
+      await tx.sellerProfile.update({
+        where: { id: sellerId },
+        data: {
+          verificationStatus: VerificationStatus.REJECTED,
+          rejectionReason: 'Seller removed by administrator.'
+        }
+      });
+
+      // 3. Mark all products as INACTIVE and availability to false
+      await tx.product.updateMany({
+        where: { sellerId },
+        data: {
+          status: ProductStatus.INACTIVE,
+          availability: false
+        }
+      });
+    });
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Seller removed successfully.'
+    });
+  } catch (error: any) {
+    console.error('Remove Seller Error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to remove seller due to server error' });
+  }
+};
+

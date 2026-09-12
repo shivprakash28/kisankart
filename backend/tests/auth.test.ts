@@ -40,7 +40,7 @@ describe('Authentication & RBAC API Endpoint Tests', () => {
   });
 
   describe('POST /api/auth/register', () => {
-    it('should successfully register a FARMER user', async () => {
+    it('should successfully initiate OTP registration for a FARMER user', async () => {
       const response = await request(app)
         .post('/api/auth/register')
         .send({
@@ -51,14 +51,24 @@ describe('Authentication & RBAC API Endpoint Tests', () => {
           phoneNumber: '9000000001',
         });
 
-      expect(response.status).toBe(201);
+      expect(response.status).toBe(200);
       expect(response.body.status).toBe('success');
       expect(response.body.data.email).toBe(testFarmerEmail);
-      expect(response.body.data.role).toBe('FARMER');
-      expect(response.body.data).not.toHaveProperty('password');
+      expect(response.body.data.devOtp).toBeDefined();
+
+      // Complete registration via verify-otp
+      const verifyRes = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({
+          email: testFarmerEmail,
+          code: response.body.data.devOtp,
+        });
+      expect(verifyRes.status).toBe(200);
+      expect(verifyRes.body.data.user.email).toBe(testFarmerEmail);
+      expect(verifyRes.body.data.user.role).toBe('FARMER');
     });
 
-    it('should successfully register a SELLER user', async () => {
+    it('should successfully initiate OTP registration for a SELLER user', async () => {
       const response = await request(app)
         .post('/api/auth/register')
         .send({
@@ -70,10 +80,21 @@ describe('Authentication & RBAC API Endpoint Tests', () => {
           address: '12, Agro Market Complex, Satara',
         });
 
-      expect(response.status).toBe(201);
+      expect(response.status).toBe(200);
       expect(response.body.status).toBe('success');
       expect(response.body.data.email).toBe(testSellerEmail);
-      expect(response.body.data.role).toBe('SELLER');
+      expect(response.body.data.devOtp).toBeDefined();
+
+      // Complete registration via verify-otp
+      const verifyRes = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({
+          email: testSellerEmail,
+          code: response.body.data.devOtp,
+        });
+      expect(verifyRes.status).toBe(200);
+      expect(verifyRes.body.data.user.email).toBe(testSellerEmail);
+      expect(verifyRes.body.data.user.role).toBe('SELLER');
     });
 
     it('should fail registration when registering as ADMIN publicly', async () => {
@@ -259,6 +280,103 @@ describe('Authentication & RBAC API Endpoint Tests', () => {
         .get('/api/admin/dashboard')
         .set('Authorization', `Bearer ${adminToken}`);
       expect(adminRes.status).toBe(200);
+    });
+  });
+
+  describe('POST /api/auth/forgot-password & /api/auth/reset-password', () => {
+    let devResetCode: string;
+    const newTestPassword = 'BrandNewPassword@456';
+
+    it('should generate a reset code for an existing user', async () => {
+      const response = await request(app)
+        .post('/api/auth/forgot-password')
+        .send({ email: seededFarmer.email });
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toBe('success');
+      expect(response.body.data.devCode).toBeDefined();
+      expect(response.body.data.devCode).toMatch(/^[0-9]{6}$/);
+      devResetCode = response.body.data.devCode;
+    });
+
+    it('should return 200 without exposing user existence for non-existent email', async () => {
+      const response = await request(app)
+        .post('/api/auth/forgot-password')
+        .send({ email: 'nonexistent_user_9999@kisankart.com' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toBe('success');
+      expect(response.body.data).toBeUndefined();
+    });
+
+    it('should reject reset with an invalid reset code', async () => {
+      const response = await request(app)
+        .post('/api/auth/reset-password')
+        .send({
+          email: seededFarmer.email,
+          token: '999999', // Incorrect code
+          newPassword: newTestPassword,
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toContain('Invalid reset code');
+    });
+
+    it('should successfully reset password with valid reset code', async () => {
+      const response = await request(app)
+        .post('/api/auth/reset-password')
+        .send({
+          email: seededFarmer.email,
+          token: devResetCode,
+          newPassword: newTestPassword,
+        });
+
+      expect(response.status).toBe(200);
+      expect(response.body.message).toContain('successfully reset');
+
+      // Verify old password fails
+      const oldLoginRes = await request(app)
+        .post('/api/auth/login')
+        .send({ email: seededFarmer.email, password: seededFarmer.password });
+      expect(oldLoginRes.status).toBe(401);
+
+      // Verify new password succeeds
+      const newLoginRes = await request(app)
+        .post('/api/auth/login')
+        .send({ email: seededFarmer.email, password: newTestPassword });
+      expect(newLoginRes.status).toBe(200);
+      expect(newLoginRes.body.data.token).toBeDefined();
+    });
+
+    it('should not allow reusing the consumed reset code', async () => {
+      const response = await request(app)
+        .post('/api/auth/reset-password')
+        .send({
+          email: seededFarmer.email,
+          token: devResetCode,
+          newPassword: 'AnotherPassword@789',
+        });
+
+      expect(response.status).toBe(400);
+    });
+
+    it('should restore seeded user password back to default for test isolation', async () => {
+      // Restore password back to KisanKart@123
+      const forgotRes = await request(app)
+        .post('/api/auth/forgot-password')
+        .send({ email: seededFarmer.email });
+      
+      const code = forgotRes.body.data?.devCode;
+      expect(code).toBeDefined();
+
+      const resetRes = await request(app)
+        .post('/api/auth/reset-password')
+        .send({
+          email: seededFarmer.email,
+          token: code,
+          newPassword: seededFarmer.password,
+        });
+      expect(resetRes.status).toBe(200);
     });
   });
 });

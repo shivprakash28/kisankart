@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { verifyPayment } from '../controllers/payment.controller';
 import { 
   getWishlist, 
   addToWishlist, 
@@ -58,6 +59,12 @@ router.delete('/cart', authenticate, authorize(Role.FARMER), clearCart);
 // Order Routes (Farmer only)
 // ==========================================
 router.post('/orders', authenticate, authorize(Role.FARMER), createOrder);
+router.post(
+  '/payments/verify',
+  authenticate,
+  authorize(Role.FARMER),
+  verifyPayment
+);
 router.get('/orders', authenticate, authorize(Role.FARMER), getFarmerOrders);
 router.get('/orders/:id', authenticate, authorize(Role.FARMER), getFarmerOrderById);
 

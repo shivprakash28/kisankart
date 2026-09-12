@@ -149,12 +149,207 @@ function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
+  // Forgot Password state
+  const [isForgotPassword, setIsForgotPassword] = useState(false);
+  const [forgotStep, setForgotStep] = useState<'request' | 'reset' | 'success'>('request');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [forgotDevCode, setForgotDevCode] = useState<string | null>(null);
+  const [forgotCooldown, setForgotCooldown] = useState(0);
+
+  useEffect(() => {
+    let timer: any;
+    if (forgotCooldown > 0) {
+      timer = setInterval(() => {
+        setForgotCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+      }, 1000);
+    }
+    return () => clearInterval(timer);
+  }, [forgotCooldown]);
+
   const [loadingPlatform, setLoadingPlatform] = useState(false);
   const [platformError, setPlatformError] = useState<string | null>(null);
 
   const [selectedApp, setSelectedApp] = useState<any>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [isAppModalOpen, setIsAppModalOpen] = useState(false);
+
+  // Create Seller form states
+  const [isCreateSellerModalOpen, setIsCreateSellerModalOpen] = useState(false);
+  const [activeSellerMenuId, setActiveSellerMenuId] = useState<number | null>(null);
+  const [csName, setCsName] = useState('');
+  const [csEmail, setCsEmail] = useState('');
+  const [csMobile, setCsMobile] = useState('');
+  const [csShopName, setCsShopName] = useState('');
+  const [csType, setCsType] = useState('Individual');
+  const [csGstin, setCsGstin] = useState('');
+  const [csDescription, setCsDescription] = useState('');
+  const [csStreet, setCsStreet] = useState('');
+  const [csCity, setCsCity] = useState('');
+  const [csDistrict, setCsDistrict] = useState('');
+  const [csState, setCsState] = useState('');
+  const [csPin, setCsPin] = useState('');
+  const [csAddress, setCsAddress] = useState('');
+  const [csPassword, setCsPassword] = useState('');
+  const [csLoading, setCsLoading] = useState(false);
+  const [csSuccessDetails, setCsSuccessDetails] = useState<any>(null);
+
+  const handleCreateSeller = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!csName.trim() || !csEmail.trim() || !csMobile.trim() || !csShopName.trim() || !csCity.trim() || !csState.trim() || !csPin.trim() || !csAddress.trim()) {
+      alert('Please fill out all required fields.');
+      return;
+    }
+
+    if (csMobile.trim().length !== 10 || isNaN(Number(csMobile))) {
+      alert('Mobile number must be exactly 10 digits.');
+      return;
+    }
+
+    if (csPin.trim().length !== 6 || isNaN(Number(csPin))) {
+      alert('PIN Code must be exactly 6 digits.');
+      return;
+    }
+
+    setCsLoading(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/sellers`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          name: csName.trim(),
+          email: csEmail.trim(),
+          phoneNumber: csMobile.trim(),
+          businessName: csShopName.trim(),
+          businessType: csType,
+          gstin: csGstin.trim() || undefined,
+          description: csDescription.trim() || undefined,
+          street: csStreet.trim() || undefined,
+          city: csCity.trim(),
+          district: csDistrict.trim() || undefined,
+          state: csState.trim(),
+          postalCode: csPin.trim(),
+          address: csAddress.trim(),
+          password: csPassword.trim() || undefined
+        })
+      });
+
+      const json = await response.json();
+      if (response.ok) {
+        setCsSuccessDetails({
+          email: json.data.email,
+          password: json.data.password
+        });
+        alert('Seller created and approved successfully!');
+        setCsName('');
+        setCsEmail('');
+        setCsMobile('');
+        setCsShopName('');
+        setCsType('Individual');
+        setCsGstin('');
+        setCsDescription('');
+        setCsStreet('');
+        setCsCity('');
+        setCsDistrict('');
+        setCsState('');
+        setCsPin('');
+        setCsAddress('');
+        setCsPassword('');
+        fetchData();
+      } else {
+        alert(json.message || 'Failed to create seller');
+      }
+    } catch (err) {
+      console.error('Create seller error:', err);
+      alert('Network error. Failed to communicate with REST API.');
+    } finally {
+      setCsLoading(false);
+    }
+  };
+
+  const resetCreateSellerForm = () => {
+    setCsName('');
+    setCsEmail('');
+    setCsMobile('');
+    setCsShopName('');
+    setCsType('Individual');
+    setCsGstin('');
+    setCsDescription('');
+    setCsStreet('');
+    setCsCity('');
+    setCsDistrict('');
+    setCsState('');
+    setCsPin('');
+    setCsAddress('');
+    setCsPassword('');
+    setCsSuccessDetails(null);
+  };
+
+  const handleCloseCreateSellerModal = () => {
+    if (!csSuccessDetails && (
+      csName.trim() !== '' ||
+      csEmail.trim() !== '' ||
+      csMobile.trim() !== '' ||
+      csShopName.trim() !== '' ||
+      csGstin.trim() !== '' ||
+      csDescription.trim() !== '' ||
+      csStreet.trim() !== '' ||
+      csCity.trim() !== '' ||
+      csDistrict.trim() !== '' ||
+      csState.trim() !== '' ||
+      csPin.trim() !== '' ||
+      csAddress.trim() !== '' ||
+      csPassword.trim() !== ''
+    )) {
+      if (!window.confirm('You have unsaved changes in the form. Are you sure you want to close?')) {
+        return;
+      }
+    }
+    setIsCreateSellerModalOpen(false);
+    resetCreateSellerForm();
+  };
+
+  // Centered modal backdrop page fixed body lock & Escape close
+  useEffect(() => {
+    if (isCreateSellerModalOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [isCreateSellerModalOpen]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isCreateSellerModalOpen) {
+          handleCloseCreateSellerModal();
+        }
+        setActiveSellerMenuId(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isCreateSellerModalOpen, csName, csEmail, csMobile, csShopName, csGstin, csDescription, csStreet, csCity, csDistrict, csState, csPin, csAddress, csPassword, csSuccessDetails]);
+
+  // Click outside listener for floating dropdown menus
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest('.dropdown-trigger') && !target.closest('.action-dropdown')) {
+        setActiveSellerMenuId(null);
+      }
+    };
+    window.addEventListener('click', handleOutsideClick);
+    return () => window.removeEventListener('click', handleOutsideClick);
+  }, []);
 
   const handleApproveApp = async (id: number) => {
     if (!confirm('Are you sure you want to approve this seller application?')) return;
@@ -373,6 +568,30 @@ function App() {
     }
   };
 
+  const handleRemoveSeller = async (seller: any) => {
+    const confirmMsg = `Remove Seller?\n\nAre you sure you want to remove:\n${seller.businessName}\n\nSeller Email: ${seller.user?.email || 'N/A'}\n\nThis action will remove the seller's active selling access.`;
+    if (!confirm(confirmMsg)) return;
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/sellers/${seller.id}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (response.ok) {
+        alert('Seller removed successfully.');
+        fetchData();
+      } else {
+        const json = await response.json();
+        alert(json.message || 'Failed to remove seller.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Network error. Failed to communicate with server.');
+    }
+  };
+
   const handleProductStatusToggle = async (productId: number, currentStatus: string) => {
     const nextStatus = currentStatus === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     try {
@@ -530,6 +749,83 @@ function App() {
     }
   };
 
+  const handleForgotPasswordRequest = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!forgotEmail || !forgotEmail.includes('@')) {
+      setAuthError('Please enter a valid administrator email.');
+      return;
+    }
+    setAuthError(null);
+    setAuthLoading(true);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: forgotEmail.trim() }),
+      });
+      const json = await response.json();
+      if (!response.ok) {
+        setAuthError(json.message || 'Failed to request password reset.');
+        setAuthLoading(false);
+        return;
+      }
+      setForgotDevCode(json.devCode || null);
+      setForgotCooldown(60);
+      setForgotStep('reset');
+      setAuthError('Reset code generated! Please check below or in backend console.');
+    } catch (err) {
+      console.error('Admin forgot password error:', err);
+      setAuthError('Backend connection error: server is offline.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetCode || resetCode.trim().length !== 6) {
+      setAuthError('Please enter the 6-digit reset code.');
+      return;
+    }
+    if (!newPassword || newPassword.length < 6) {
+      setAuthError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setAuthError('Passwords do not match.');
+      return;
+    }
+
+    setAuthError(null);
+    setAuthLoading(true);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: forgotEmail.trim(),
+          resetCode: resetCode.trim(),
+          newPassword,
+        }),
+      });
+      const json = await response.json();
+      if (!response.ok) {
+        setAuthError(json.message || 'Failed to reset password.');
+        setAuthLoading(false);
+        return;
+      }
+      setForgotStep('success');
+      setAuthError(null);
+    } catch (err) {
+      console.error('Admin reset password error:', err);
+      setAuthError('Backend connection error: server is offline.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   // 1. Render Unauthenticated Console Sign In
   if (!token || !userProfile) {
     return (
@@ -538,15 +834,15 @@ function App() {
           <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
             <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>KisanKart</h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.25rem' }}>
-              Platform Administrator Console
+              {isForgotPassword ? 'Administrator Password Recovery' : 'Platform Administrator Console'}
             </p>
           </div>
 
           {authError && (
             <div style={{ 
-              backgroundColor: 'rgba(248, 113, 113, 0.15)',
-              border: '1px solid var(--text-danger)',
-              color: 'var(--text-danger)',
+              backgroundColor: (authError.includes('successful') || authError.includes('generated')) ? 'rgba(52, 211, 153, 0.15)' : 'rgba(248, 113, 113, 0.15)',
+              border: `1px solid ${(authError.includes('successful') || authError.includes('generated')) ? 'var(--text-success)' : 'var(--text-danger)'}`,
+              color: (authError.includes('successful') || authError.includes('generated')) ? 'var(--text-success)' : 'var(--text-danger)',
               padding: '0.75rem 1rem', 
               borderRadius: '8px',
               fontSize: '0.85rem',
@@ -557,48 +853,225 @@ function App() {
             </div>
           )}
 
-          <form onSubmit={handleLoginSubmit}>
-            <div className="form-group">
-              <label className="form-label">Admin Email</label>
-              <div style={{ position: 'relative' }}>
-                <Mail size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
-                <input 
-                  type="email" 
-                  className="form-control" 
-                  style={{ paddingLeft: '2.5rem' }} 
-                  placeholder="admin@kisankart.com" 
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
+          {isForgotPassword ? (
+            <div>
+              {forgotStep === 'request' && (
+                <form onSubmit={handleForgotPasswordRequest}>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.25rem', lineHeight: 1.4, textAlign: 'center' }}>
+                    Enter your registered administrator email to receive a secure password reset code.
+                  </p>
+                  <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+                    <label className="form-label">Admin Email</label>
+                    <div style={{ position: 'relative' }}>
+                      <Mail size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                      <input 
+                        type="email" 
+                        className="form-control" 
+                        style={{ paddingLeft: '2.5rem' }} 
+                        placeholder="admin@kisankart.com" 
+                        value={forgotEmail}
+                        onChange={(e) => setForgotEmail(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <button 
+                    type="submit" 
+                    className="btn btn-primary" 
+                    style={{ width: '100%', height: '44px', justifyContent: 'center' }}
+                    disabled={authLoading}
+                  >
+                    {authLoading ? <Loader className="animate-spin" size={16} /> : 'Send Reset Code'}
+                  </button>
+                </form>
+              )}
+
+              {forgotStep === 'reset' && (
+                <form onSubmit={handleResetPasswordSubmit}>
+                  {forgotDevCode && (
+                    <div style={{
+                      backgroundColor: 'rgba(52, 211, 153, 0.12)',
+                      border: '1px solid rgba(52, 211, 153, 0.4)',
+                      color: 'var(--text-success)',
+                      padding: '0.6rem 0.8rem',
+                      borderRadius: '8px',
+                      fontSize: '0.85rem',
+                      marginBottom: '1.2rem',
+                      textAlign: 'center'
+                    }}>
+                      💡 Dev Mode Code: <strong>{forgotDevCode}</strong>
+                    </div>
+                  )}
+
+                  <div className="form-group" style={{ marginBottom: '1rem' }}>
+                    <label className="form-label">6-Digit Reset Code</label>
+                    <input 
+                      type="text" 
+                      className="form-control" 
+                      placeholder="e.g. 123456" 
+                      maxLength={6}
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                      required
+                    />
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: '1rem' }}>
+                    <label className="form-label">New Password</label>
+                    <div style={{ position: 'relative' }}>
+                      <Lock size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                      <input 
+                        type="password" 
+                        className="form-control" 
+                        style={{ paddingLeft: '2.5rem' }} 
+                        placeholder="Minimum 6 characters" 
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+                    <label className="form-label">Confirm New Password</label>
+                    <div style={{ position: 'relative' }}>
+                      <Lock size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                      <input 
+                        type="password" 
+                        className="form-control" 
+                        style={{ paddingLeft: '2.5rem' }} 
+                        placeholder="Re-enter new password" 
+                        value={confirmNewPassword}
+                        onChange={(e) => setConfirmNewPassword(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <button 
+                    type="submit" 
+                    className="btn btn-primary" 
+                    style={{ width: '100%', height: '44px', justifyContent: 'center' }}
+                    disabled={authLoading}
+                  >
+                    {authLoading ? <Loader className="animate-spin" size={16} /> : 'Reset Password'}
+                  </button>
+
+                  <div style={{ textAlign: 'center', marginTop: '1rem' }}>
+                    <button
+                      type="button"
+                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '0.82rem', cursor: 'pointer' }}
+                      onClick={handleForgotPasswordRequest}
+                      disabled={forgotCooldown > 0 || authLoading}
+                    >
+                      {forgotCooldown > 0 ? `Resend Code in ${forgotCooldown}s` : 'Resend Code'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {forgotStep === 'success' && (
+                <div style={{ textAlign: 'center', padding: '1rem 0' }}>
+                  <CheckCircle size={44} style={{ color: 'var(--text-success)', margin: '0 auto 0.75rem auto' }} />
+                  <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
+                    Password Reset Successful!
+                  </h3>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
+                    You can now access the admin console with your updated credentials.
+                  </p>
+                  <button 
+                    type="button" 
+                    className="btn btn-primary" 
+                    style={{ width: '100%', justifyContent: 'center', height: '42px' }}
+                    onClick={() => {
+                      setIsForgotPassword(false);
+                      setPassword('');
+                      setAuthError(null);
+                    }}
+                  >
+                    Proceed to Console Sign In
+                  </button>
+                </div>
+              )}
+
+              <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
+                <a 
+                  href="#" 
+                  style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', textDecoration: 'none' }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setIsForgotPassword(false);
+                    setAuthError(null);
+                  }}
+                >
+                  &larr; Back to Console Sign In
+                </a>
               </div>
             </div>
-
-            <div className="form-group">
-              <label className="form-label">Password</label>
-              <div style={{ position: 'relative' }}>
-                <Lock size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
-                <input 
-                  type="password" 
-                  className="form-control" 
-                  style={{ paddingLeft: '2.5rem' }} 
-                  placeholder="••••••••" 
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
+          ) : (
+            <form onSubmit={handleLoginSubmit}>
+              <div className="form-group">
+                <label className="form-label">Admin Email</label>
+                <div style={{ position: 'relative' }}>
+                  <Mail size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                  <input 
+                    type="email" 
+                    className="form-control" 
+                    style={{ paddingLeft: '2.5rem' }} 
+                    placeholder="admin@kisankart.com" 
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                  />
+                </div>
               </div>
-            </div>
 
-            <button 
-              type="submit" 
-              className="btn btn-primary" 
-              style={{ width: '100%', height: '44px', marginTop: '1.5rem', justifyContent: 'center' }}
-              disabled={authLoading}
-            >
-              {authLoading ? <Loader className="animate-spin" size={16} /> : 'Access Console'}
-            </button>
-          </form>
+              <div className="form-group" style={{ marginBottom: '1rem' }}>
+                <label className="form-label">Password</label>
+                <div style={{ position: 'relative' }}>
+                  <Lock size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                  <input 
+                    type="password" 
+                    className="form-control" 
+                    style={{ paddingLeft: '2.5rem' }} 
+                    placeholder="••••••••" 
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.4rem' }}>
+                  <a 
+                    href="#" 
+                    style={{ fontSize: '0.8rem', color: 'var(--primary-accent, #10b981)', textDecoration: 'none', fontWeight: 500 }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setIsForgotPassword(true);
+                      setForgotEmail(email || '');
+                      setForgotStep('request');
+                      setResetCode('');
+                      setNewPassword('');
+                      setConfirmNewPassword('');
+                      setForgotDevCode(null);
+                      setAuthError(null);
+                    }}
+                  >
+                    Forgot Password?
+                  </a>
+                </div>
+              </div>
+
+              <button 
+                type="submit" 
+                className="btn btn-primary" 
+                style={{ width: '100%', height: '44px', marginTop: '1.25rem', justifyContent: 'center' }}
+                disabled={authLoading}
+              >
+                {authLoading ? <Loader className="animate-spin" size={16} /> : 'Access Console'}
+              </button>
+            </form>
+          )}
         </div>
       </div>
     );
@@ -817,14 +1290,25 @@ function App() {
             ========================================== */}
         {activeTab === 'sellers' && (
           <div>
-            <div style={{ marginBottom: '1.5rem' }}>
+            <div style={{ marginBottom: '1.5rem', display: 'flex', gap: '1rem', alignItems: 'center' }}>
               <input 
                 type="text" 
                 className="form-control" 
                 placeholder="Search sellers business name or account email..." 
                 value={sellerSearch}
                 onChange={(e) => setSellerSearch(e.target.value)}
+                style={{ flex: 1 }}
               />
+              <button 
+                className="btn btn-primary" 
+                style={{ height: '42px', display: 'flex', alignItems: 'center', gap: '0.25rem', whiteSpace: 'nowrap' }}
+                onClick={() => {
+                  setCsSuccessDetails(null);
+                  setIsCreateSellerModalOpen(true);
+                }}
+              >
+                + Add Seller
+              </button>
             </div>
 
             <div className="glass-card">
@@ -856,16 +1340,104 @@ function App() {
                           </span>
                         </td>
                         <td>
-                          <div style={{ display: 'flex', gap: '0.5rem' }}>
-                            <button className="btn btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', display: 'flex', gap: '0.25rem' }} onClick={() => handleViewSellerDetails(s)}>
+                          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', position: 'relative' }}>
+                            <button 
+                              className="btn btn-secondary" 
+                              style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', display: 'flex', gap: '0.25rem', alignItems: 'center' }} 
+                              onClick={() => handleViewSellerDetails(s)}
+                            >
                               <Eye size={12} /> View
                             </button>
-                            <button className="btn btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => handleSellerStatusToggle(s.id, 'APPROVED')}>
-                              Approve
-                            </button>
-                            <button className="btn btn-danger" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', backgroundColor: 'var(--text-danger)' }} onClick={() => handleSellerStatusToggle(s.id, 'REJECTED')}>
-                              Reject
-                            </button>
+                            
+                            <div style={{ position: 'relative' }}>
+                              <button 
+                                className="btn btn-secondary dropdown-trigger" 
+                                style={{ padding: '0.4rem 0.6rem', fontSize: '0.8rem', cursor: 'pointer', fontWeight: 'bold' }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveSellerMenuId(activeSellerMenuId === s.id ? null : s.id);
+                                }}
+                              >
+                                ⋮
+                              </button>
+                              
+                              {activeSellerMenuId === s.id && (
+                                <div 
+                                  className="action-dropdown"
+                                  style={{
+                                    position: 'absolute',
+                                    right: 0,
+                                    top: '100%',
+                                    marginTop: '4px',
+                                    backgroundColor: '#1a2236',
+                                    border: '1px solid rgba(255, 255, 255, 0.08)',
+                                    borderRadius: '4px',
+                                    boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
+                                    zIndex: 100,
+                                    minWidth: '150px',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    padding: '4px 0'
+                                  }}
+                                >
+                                  <button 
+                                    className="dropdown-item" 
+                                    style={{
+                                      padding: '8px 12px',
+                                      background: 'none',
+                                      border: 'none',
+                                      color: '#f3f4f6',
+                                      textAlign: 'left',
+                                      cursor: 'pointer',
+                                      fontSize: '0.85rem'
+                                    }}
+                                    onClick={() => {
+                                      setActiveSellerMenuId(null);
+                                      handleSellerStatusToggle(s.id, 'APPROVED');
+                                    }}
+                                  >
+                                    Approve
+                                  </button>
+                                  <button 
+                                    className="dropdown-item" 
+                                    style={{
+                                      padding: '8px 12px',
+                                      background: 'none',
+                                      border: 'none',
+                                      color: '#f3f4f6',
+                                      textAlign: 'left',
+                                      cursor: 'pointer',
+                                      fontSize: '0.85rem'
+                                    }}
+                                    onClick={() => {
+                                      setActiveSellerMenuId(null);
+                                      handleSellerStatusToggle(s.id, 'REJECTED');
+                                    }}
+                                  >
+                                    Reject
+                                  </button>
+                                  <button 
+                                    className="dropdown-item destructive" 
+                                    style={{
+                                      padding: '8px 12px',
+                                      background: 'none',
+                                      border: 'none',
+                                      color: '#ef4444',
+                                      textAlign: 'left',
+                                      cursor: 'pointer',
+                                      fontSize: '0.85rem',
+                                      borderTop: '1px solid rgba(255, 255, 255, 0.05)'
+                                    }}
+                                    onClick={() => {
+                                      setActiveSellerMenuId(null);
+                                      handleRemoveSeller(s);
+                                    }}
+                                  >
+                                    Remove Seller
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </td>
                       </tr>
@@ -922,6 +1494,8 @@ function App() {
                 </div>
               </div>
             )}
+
+
           </div>
         )}
 
@@ -1400,6 +1974,227 @@ function App() {
           </div>
         )}
       </main>
+
+      {/* Centered Add Seller Modal Popup */}
+      {isCreateSellerModalOpen && (
+        <div className="modal-backdrop" onClick={handleCloseCreateSellerModal}>
+          <div className="modal-content" style={{ maxWidth: '650px', width: '90%' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Register & Approve New Seller</h2>
+              <button 
+                style={{ background: 'none', border: 'none', color: '#fff', fontSize: '1.5rem', cursor: 'pointer' }} 
+                onClick={handleCloseCreateSellerModal}
+              >
+                &times;
+              </button>
+            </div>
+            <div className="modal-body" style={{ color: 'var(--text-primary)' }}>
+              {csSuccessDetails ? (
+                <div style={{ padding: '1.5rem', backgroundColor: '#ecfdf5', borderRadius: '8px', border: '1px solid #10b981', marginBottom: '1rem', textAlign: 'center' }}>
+                  <h3 style={{ color: '#065f46', marginBottom: '0.5rem' }}>🎉 Seller Account Created Successfully!</h3>
+                  <p style={{ color: '#047857', fontSize: '0.9rem', marginBottom: '1rem' }}>
+                    Give these login credentials to the farmer/business owner:
+                  </p>
+                  <div style={{ backgroundColor: '#ffffff', padding: '1rem', borderRadius: '6px', border: '1px solid #34d399', display: 'inline-block', textAlign: 'left' }}>
+                    <p style={{ margin: '0.25rem 0', color: '#111' }}><strong>Username/Email:</strong> {csSuccessDetails.email}</p>
+                    <p style={{ margin: '0.25rem 0', color: '#111' }}><strong>Password:</strong> {csSuccessDetails.password}</p>
+                  </div>
+                  <button 
+                    className="btn btn-primary" 
+                    style={{ marginTop: '1.5rem', display: 'block', marginLeft: 'auto', marginRight: 'auto' }}
+                    onClick={() => {
+                      resetCreateSellerForm();
+                      setIsCreateSellerModalOpen(false);
+                    }}
+                  >
+                    Close Window
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleCreateSeller}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                    <div className="form-group">
+                      <label className="form-label">Seller / Owner Name *</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        required 
+                        value={csName} 
+                        onChange={(e) => setCsName(e.target.value)} 
+                        placeholder="e.g. Rajesh Kumar"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Shop / Business Name *</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        required 
+                        value={csShopName} 
+                        onChange={(e) => setCsShopName(e.target.value)} 
+                        placeholder="e.g. Kisan Agro Center"
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                    <div className="form-group">
+                      <label className="form-label">Email Address *</label>
+                      <input 
+                        type="email" 
+                        className="form-control" 
+                        required 
+                        value={csEmail} 
+                        onChange={(e) => setCsEmail(e.target.value)} 
+                        placeholder="e.g. rajesh@gmail.com"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Mobile Number *</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        maxLength={10} 
+                        required 
+                        value={csMobile} 
+                        onChange={(e) => setCsMobile(e.target.value)} 
+                        placeholder="10-digit number"
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                    <div className="form-group">
+                      <label className="form-label">Business Type *</label>
+                      <select 
+                        className="form-control" 
+                        value={csType} 
+                        onChange={(e) => setCsType(e.target.value)}
+                      >
+                        <option value="Individual">Individual</option>
+                        <option value="Partnership">Partnership</option>
+                        <option value="Proprietorship">Proprietorship</option>
+                        <option value="Farmer Producer Organization">Farmer Producer Organization</option>
+                        <option value="Corporate Entity">Corporate Entity</option>
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">GSTIN (Optional)</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        value={csGstin} 
+                        onChange={(e) => setCsGstin(e.target.value)} 
+                        placeholder="15-digit GSTIN"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: '1rem' }}>
+                    <label className="form-label">Description / About Shop</label>
+                    <textarea 
+                      className="form-control" 
+                      style={{ minHeight: '50px' }}
+                      value={csDescription} 
+                      onChange={(e) => setCsDescription(e.target.value)} 
+                      placeholder="Briefly describe what this shop sells..."
+                    />
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 0.8fr', gap: '1rem', marginBottom: '1rem' }}>
+                    <div className="form-group">
+                      <label className="form-label">Village / Town / City *</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        required 
+                        value={csCity} 
+                        onChange={(e) => setCsCity(e.target.value)} 
+                        placeholder="Village/City"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">District</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        value={csDistrict} 
+                        onChange={(e) => setCsDistrict(e.target.value)} 
+                        placeholder="District"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">PIN Code *</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        maxLength={6} 
+                        required 
+                        value={csPin} 
+                        onChange={(e) => setCsPin(e.target.value)} 
+                        placeholder="6-digit PIN"
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                    <div className="form-group">
+                      <label className="form-label">State *</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        required 
+                        value={csState} 
+                        onChange={(e) => setCsState(e.target.value)} 
+                        placeholder="State"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Temporary Password (Optional)</label>
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        value={csPassword} 
+                        onChange={(e) => setCsPassword(e.target.value)} 
+                        placeholder="Defaults to Kisan@123"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+                    <label className="form-label">Full Street Address *</label>
+                    <input 
+                      type="text" 
+                      className="form-control" 
+                      required 
+                      value={csAddress} 
+                      onChange={(e) => setCsAddress(e.target.value)} 
+                      placeholder="Complete physical shop address"
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
+                    <button 
+                      type="button" 
+                      className="btn btn-secondary" 
+                      onClick={handleCloseCreateSellerModal}
+                    >
+                      Cancel
+                    </button>
+                    <button 
+                      type="submit" 
+                      className="btn btn-primary"
+                      disabled={csLoading}
+                    >
+                      {csLoading ? 'Creating...' : 'Create & Approve Seller'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

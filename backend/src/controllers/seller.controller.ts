@@ -354,7 +354,8 @@ export const createSellerProduct = async (req: Request, res: Response): Promise<
       discountPrice, // Selling Price
       unit,
       stock,
-      image, // Base64
+      image, // Base64 (legacy single image)
+      images, // Array of { data: string; isPrimary: boolean } (new multi-image support)
     } = req.body;
 
     // Validations
@@ -387,11 +388,29 @@ export const createSellerProduct = async (req: Request, res: Response): Promise<
       return;
     }
 
-    // Process image
-    let imageUrl = '';
-    if (image) {
+    // Process multiple images
+    const savedImages: { imageUrl: string; isPrimary: boolean }[] = [];
+    if (images && Array.isArray(images) && images.length > 0) {
+      for (const imgObj of images) {
+        if (imgObj.data) {
+          try {
+            const imageUrl = saveBase64Image(imgObj.data);
+            savedImages.push({ imageUrl, isPrimary: !!imgObj.isPrimary });
+          } catch (imgErr: any) {
+            res.status(400).json({ status: 'error', message: imgErr.message || 'Failed to parse base64 image' });
+            return;
+          }
+        }
+      }
+      // Ensure at least one image is primary
+      if (savedImages.length > 0 && !savedImages.some(i => i.isPrimary)) {
+        savedImages[0].isPrimary = true;
+      }
+    } else if (image) {
+      // Fallback legacy support
       try {
-        imageUrl = saveBase64Image(image);
+        const imageUrl = saveBase64Image(image);
+        savedImages.push({ imageUrl, isPrimary: true });
       } catch (imgErr: any) {
         res.status(400).json({ status: 'error', message: imgErr.message || 'Failed to parse base64 image' });
         return;
@@ -422,13 +441,13 @@ export const createSellerProduct = async (req: Request, res: Response): Promise<
         },
       });
 
-      if (imageUrl) {
-        await tx.productImage.create({
-          data: {
+      if (savedImages.length > 0) {
+        await tx.productImage.createMany({
+          data: savedImages.map(i => ({
             productId: prod.id,
-            imageUrl,
-            isPrimary: true,
-          },
+            imageUrl: i.imageUrl,
+            isPrimary: i.isPrimary
+          }))
         });
       }
 
@@ -487,7 +506,8 @@ export const updateSellerProduct = async (req: Request, res: Response): Promise<
       discountPrice,
       unit,
       stock,
-      image, // base64 optional
+      image, // base64 optional (legacy single image)
+      images, // array of { id?: number; data?: string; imageUrl?: string; isPrimary: boolean } (new multi-image support)
     } = req.body;
 
     const mrpValue = price !== undefined ? parseFloat(price) : existing.price;
@@ -509,10 +529,33 @@ export const updateSellerProduct = async (req: Request, res: Response): Promise<
       return;
     }
 
-    let imageUrl = '';
-    if (image) {
+    // Process images
+    const imagesToKeepOrAdd: { id?: number; imageUrl: string; isPrimary: boolean }[] = [];
+    if (images && Array.isArray(images)) {
+      for (const imgObj of images) {
+        if (imgObj.data) {
+          // New image upload base64
+          try {
+            const imageUrl = saveBase64Image(imgObj.data);
+            imagesToKeepOrAdd.push({ imageUrl, isPrimary: !!imgObj.isPrimary });
+          } catch (imgErr: any) {
+            res.status(400).json({ status: 'error', message: imgErr.message || 'Failed to parse base64 image' });
+            return;
+          }
+        } else if (imgObj.imageUrl) {
+          // Existing image kept
+          imagesToKeepOrAdd.push({ id: imgObj.id, imageUrl: imgObj.imageUrl, isPrimary: !!imgObj.isPrimary });
+        }
+      }
+      // Ensure at least one is primary
+      if (imagesToKeepOrAdd.length > 0 && !imagesToKeepOrAdd.some(i => i.isPrimary)) {
+        imagesToKeepOrAdd[0].isPrimary = true;
+      }
+    } else if (image) {
+      // Legacy single image update fallback
       try {
-        imageUrl = saveBase64Image(image);
+        const imageUrl = saveBase64Image(image);
+        imagesToKeepOrAdd.push({ imageUrl, isPrimary: true });
       } catch (imgErr: any) {
         res.status(400).json({ status: 'error', message: imgErr.message || 'Failed to parse base64 image' });
         return;
@@ -541,15 +584,43 @@ export const updateSellerProduct = async (req: Request, res: Response): Promise<
         });
       }
 
-      if (imageUrl) {
-        // Delete older primary image if exists
+      // Handle multi-image database updates
+      if (images && Array.isArray(images)) {
+        const keptIds = imagesToKeepOrAdd.filter(i => i.id).map(i => i.id!);
+        // Delete removed ones
+        await tx.productImage.deleteMany({
+          where: {
+            productId: id,
+            id: { notIn: keptIds }
+          }
+        });
+
+        // Insert new ones & update existing primary/secondary flags
+        for (const img of imagesToKeepOrAdd) {
+          if (img.id) {
+            await tx.productImage.update({
+              where: { id: img.id },
+              data: { isPrimary: img.isPrimary }
+            });
+          } else {
+            await tx.productImage.create({
+              data: {
+                productId: id,
+                imageUrl: img.imageUrl,
+                isPrimary: img.isPrimary
+              }
+            });
+          }
+        }
+      } else if (image && imagesToKeepOrAdd.length > 0) {
+        // Legacy fallback: wipe old images and insert single primary image
         await tx.productImage.deleteMany({ where: { productId: id } });
         await tx.productImage.create({
           data: {
             productId: id,
-            imageUrl,
-            isPrimary: true,
-          },
+            imageUrl: imagesToKeepOrAdd[0].imageUrl,
+            isPrimary: true
+          }
         });
       }
 

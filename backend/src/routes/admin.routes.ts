@@ -16,7 +16,9 @@ import {
   getAdminSellerApplications,
   getAdminSellerApplicationById,
   approveSellerApplication,
-  rejectSellerApplication
+  rejectSellerApplication,
+  adminCreateSeller,
+  removeSeller
 } from '../controllers/admin.controller';
 import { getSellerDashboard } from '../controllers/seller.controller';
 import { authenticate, authorize } from '../middleware/auth.middleware';
@@ -39,6 +41,8 @@ router.patch('/admin/users/:id/status', authenticate, authorize(Role.ADMIN), upd
 // Admin Seller Management
 // ==========================================
 router.get('/admin/sellers', authenticate, authorize(Role.ADMIN), getSellers);
+router.post('/admin/sellers', authenticate, authorize(Role.ADMIN), adminCreateSeller);
+router.delete('/admin/sellers/:id', authenticate, authorize(Role.ADMIN), removeSeller);
 router.get('/admin/sellers/:id', authenticate, authorize(Role.ADMIN), getSellerById);
 router.get('/admin/sellers/:id/products', authenticate, authorize(Role.ADMIN), getSellerProducts);
 router.get('/admin/sellers/:id/orders', authenticate, authorize(Role.ADMIN), getSellerOrders);

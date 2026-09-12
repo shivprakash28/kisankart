@@ -14,7 +14,8 @@ import {
   Edit,
   Trash2,
   RefreshCw,
-  Plus
+  Plus,
+  Settings
 } from 'lucide-react';
 
 interface Category {
@@ -36,7 +37,7 @@ interface Product {
   specifications: string | null;
   subcategoryId: number;
   subcategory?: { name: string; category?: { name: string } };
-  images?: { imageUrl: string }[];
+  images?: { id?: number; imageUrl: string; isPrimary?: boolean }[];
   inventory?: { stock: number };
 }
 
@@ -81,6 +82,21 @@ function App() {
   // Add/Edit Product Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [showSellerSettingsDropdown, setShowSellerSettingsDropdown] = useState(false);
+
+  // Click outside listener for settings dropdown in sidebar
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest('.sidebar-item')) {
+        setShowSellerSettingsDropdown(false);
+      }
+    };
+    window.addEventListener('click', handleOutsideClick);
+    return () => window.removeEventListener('click', handleOutsideClick);
+  }, []);
+  const [uploadedImages, setUploadedImages] = useState<{ id?: number; data?: string; imageUrl?: string; isPrimary: boolean }[]>([]);
   const [prodName, setProdName] = useState('');
   const [prodDesc, setProdDesc] = useState('');
   const [prodBrand, setProdBrand] = useState('');
@@ -105,6 +121,26 @@ function App() {
   const [address, setAddress] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+
+  // Forgot Password state
+  const [isForgotPassword, setIsForgotPassword] = useState(false);
+  const [forgotStep, setForgotStep] = useState<'request' | 'reset' | 'success'>('request');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [forgotDevCode, setForgotDevCode] = useState<string | null>(null);
+  const [forgotCooldown, setForgotCooldown] = useState(0);
+
+  useEffect(() => {
+    let timer: any;
+    if (forgotCooldown > 0) {
+      timer = setInterval(() => {
+        setForgotCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+      }, 1000);
+    }
+    return () => clearInterval(timer);
+  }, [forgotCooldown]);
 
   // Fetch initial profile
   useEffect(() => {
@@ -293,31 +329,129 @@ function App() {
     }
   };
 
-  // Image Upload handler
-  const [productImageBase64, setProductImageBase64] = useState<string>('');
-  const [productImagePreview, setProductImagePreview] = useState<string>('');
+  const handleForgotPasswordRequest = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!forgotEmail || !forgotEmail.includes('@')) {
+      setAuthError('Please enter a valid registered seller email.');
+      return;
+    }
+    setAuthError(null);
+    setAuthLoading(true);
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: forgotEmail.trim() }),
+      });
+      const json = await response.json();
+      if (!response.ok) {
+        setAuthError(json.message || 'Failed to request password reset.');
+        setAuthLoading(false);
+        return;
+      }
+      setForgotDevCode(json.devCode || null);
+      setForgotCooldown(60);
+      setForgotStep('reset');
+      setAuthError('Reset code generated! Please check below or in backend console.');
+    } catch (err) {
+      console.error('Forgot password error:', err);
+      setAuthError('Backend connection error: server is offline.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
 
-    if (file.size > 5 * 1024 * 1024) {
-      alert('File size must be less than 5MB');
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetCode || resetCode.trim().length !== 6) {
+      setAuthError('Please enter the 6-digit reset code.');
+      return;
+    }
+    if (!newPassword || newPassword.length < 6) {
+      setAuthError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setAuthError('Passwords do not match.');
       return;
     }
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const base64String = reader.result as string;
-      setProductImageBase64(base64String);
-      setProductImagePreview(base64String);
-    };
-    reader.readAsDataURL(file);
+    setAuthError(null);
+    setAuthLoading(true);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: forgotEmail.trim(),
+          resetCode: resetCode.trim(),
+          newPassword,
+        }),
+      });
+      const json = await response.json();
+      if (!response.ok) {
+        setAuthError(json.message || 'Failed to reset password.');
+        setAuthLoading(false);
+        return;
+      }
+      setForgotStep('success');
+      setAuthError(null);
+    } catch (err) {
+      console.error('Reset password error:', err);
+      setAuthError('Backend connection error: server is offline.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  // Image Upload handler
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (file.size > 5 * 1024 * 1024) {
+        alert(`File ${file.name} is larger than 5MB and was skipped.`);
+        continue;
+      }
+
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const base64String = reader.result as string;
+        setUploadedImages(prev => {
+          const makePrimary = prev.length === 0;
+          return [...prev, { data: base64String, isPrimary: makePrimary }];
+        });
+      };
+      reader.readAsDataURL(file);
+    }
+    e.target.value = '';
+  };
+
+  const removeUploadedImage = (index: number) => {
+    setUploadedImages(prev => {
+      const updated = prev.filter((_, idx) => idx !== index);
+      if (prev[index]?.isPrimary && updated.length > 0 && !updated.some(img => img.isPrimary)) {
+        updated[0].isPrimary = true;
+      }
+      return updated;
+    });
+  };
+
+  const setPrimaryImage = (index: number) => {
+    setUploadedImages(prev => prev.map((img, idx) => ({
+      ...img,
+      isPrimary: idx === index
+    })));
   };
 
   const getProductImage = (p: Product) => {
     if (p.images && p.images.length > 0) {
-      const url = p.images[0].imageUrl;
+      const primaryImg = p.images.find(img => img.isPrimary) || p.images[0];
+      const url = primaryImg.imageUrl;
       if (url.startsWith('http') || url.startsWith('/uploads')) {
         return url.startsWith('http') ? url : `${API_BASE_URL.replace('/api', '')}${url}`;
       }
@@ -328,21 +462,21 @@ function App() {
   // Add/Edit Product Submission
   const handleProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setCatalogError(null);
+    setModalError(null);
 
     const mrpVal = parseFloat(prodPrice);
     const sellingVal = parseFloat(prodDiscount);
 
     if (isNaN(mrpVal) || mrpVal <= 0) {
-      alert('Original MRP must be greater than 0');
+      setModalError('Original MRP must be greater than 0');
       return;
     }
     if (isNaN(sellingVal) || sellingVal <= 0) {
-      alert('Selling Price must be greater than 0');
+      setModalError('Selling Price must be greater than 0');
       return;
     }
     if (sellingVal > mrpVal) {
-      alert('Selling Price cannot be greater than Original MRP');
+      setModalError('Selling Price cannot be greater than Original MRP');
       return;
     }
 
@@ -354,13 +488,12 @@ function App() {
       discountPrice: sellingVal,
       unit: prodUnit,
       specifications: prodSpecs || undefined,
-      image: productImageBase64 || undefined,
+      images: uploadedImages,
     };
 
     try {
       let response;
       if (editingProduct) {
-        // Edit flow
         response = await fetch(`${API_BASE_URL}/seller/products/${editingProduct.id}`, {
           method: 'PUT',
           headers: {
@@ -370,7 +503,6 @@ function App() {
           body: JSON.stringify(body),
         });
       } else {
-        // Add flow
         body.subcategoryId = parseInt(selectedSubId);
         body.stock = parseInt(prodStock);
         response = await fetch(`${API_BASE_URL}/seller/products`, {
@@ -386,7 +518,7 @@ function App() {
       const json = await response.json();
 
       if (!response.ok) {
-        alert(`Error: ${json.message || 'Operation failed'}`);
+        setModalError(json.message || 'Operation failed');
         return;
       }
 
@@ -395,12 +527,13 @@ function App() {
       fetchCatalog();
     } catch (err) {
       console.error('Product save failed:', err);
-      alert('Network error. Failed to save product details.');
+      setModalError('Network error. Failed to save product details.');
     }
   };
 
   const resetProductForm = () => {
     setEditingProduct(null);
+    setModalError(null);
     setProdName('');
     setProdDesc('');
     setProdBrand('');
@@ -411,8 +544,33 @@ function App() {
     setProdSpecs('');
     setSelectedCatId('');
     setSelectedSubId('');
-    setProductImageBase64('');
-    setProductImagePreview('');
+    setUploadedImages([]);
+  };
+
+  // Close modal on Escape key press
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsModalOpen(false);
+        resetProductForm();
+      }
+    };
+    if (isModalOpen) {
+      window.addEventListener('keydown', handleKeyDown);
+    }
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isModalOpen]);
+
+  const handleOutsideClick = (e: React.MouseEvent) => {
+    if (e.target === e.currentTarget) {
+      const hasData = prodName.trim() || prodBrand.trim() || prodDesc.trim() || prodPrice || prodDiscount || uploadedImages.length > 0;
+      if (!hasData) {
+        setIsModalOpen(false);
+        resetProductForm();
+      }
+    }
   };
 
   const handleEditClick = (p: Product) => {
@@ -425,10 +583,13 @@ function App() {
     setProdUnit(p.unit);
     setProdSpecs(p.specifications || '');
     if (p.images && p.images.length > 0) {
-      const url = p.images[0].imageUrl;
-      setProductImagePreview(url.startsWith('http') ? url : `${API_BASE_URL.replace('/api', '')}${url}`);
+      setUploadedImages(p.images.map((img: any) => ({
+        id: img.id,
+        imageUrl: img.imageUrl,
+        isPrimary: img.isPrimary
+      })));
     } else {
-      setProductImagePreview('');
+      setUploadedImages([]);
     }
     setIsModalOpen(true);
   };
@@ -493,15 +654,17 @@ function App() {
           <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
             <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>KisanKart</h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.25rem' }}>
-              {isLogin ? 'Seller Portal Sign In' : 'Register a New Seller Account'}
+              {isForgotPassword 
+                ? 'Seller Account Recovery' 
+                : (isLogin ? 'Seller Portal Sign In' : 'Register a New Seller Account')}
             </p>
           </div>
 
           {authError && (
             <div style={{ 
-              backgroundColor: authError.includes('successful') ? 'rgba(52, 211, 153, 0.15)' : 'rgba(248, 113, 113, 0.15)',
-              border: `1px solid ${authError.includes('successful') ? 'var(--text-success)' : 'var(--text-danger)'}`,
-              color: authError.includes('successful') ? 'var(--text-success)' : 'var(--text-danger)',
+              backgroundColor: (authError.includes('successful') || authError.includes('generated')) ? 'rgba(52, 211, 153, 0.15)' : 'rgba(248, 113, 113, 0.15)',
+              border: `1px solid ${(authError.includes('successful') || authError.includes('generated')) ? 'var(--text-success)' : 'var(--text-danger)'}`,
+              color: (authError.includes('successful') || authError.includes('generated')) ? 'var(--text-success)' : 'var(--text-danger)',
               padding: '0.75rem 1rem', 
               borderRadius: 'var(--radius-sm)',
               fontSize: '0.85rem',
@@ -512,121 +675,303 @@ function App() {
             </div>
           )}
 
-          <form onSubmit={handleAuthSubmit}>
-            {!isLogin && (
-              <>
-                <div className="form-group">
-                  <label className="form-label">Business Name</label>
-                  <div style={{ position: 'relative' }}>
-                    <Store size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
-                    <input 
-                      type="text" 
-                      className="form-control" 
-                      style={{ paddingLeft: '2.5rem' }} 
-                      placeholder="e.g. GreenEarth Organics" 
-                      value={businessName}
-                      onChange={(e) => setBusinessName(e.target.value)}
-                      required
-                    />
+          {isForgotPassword ? (
+            <div>
+              {forgotStep === 'request' && (
+                <form onSubmit={handleForgotPasswordRequest}>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.25rem', lineHeight: 1.4, textAlign: 'center' }}>
+                    Enter your registered seller email address to receive a secure 6-digit password reset code.
+                  </p>
+                  <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+                    <label className="form-label">Registered Seller Email</label>
+                    <div style={{ position: 'relative' }}>
+                      <Mail size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                      <input 
+                        type="email" 
+                        className="form-control" 
+                        style={{ paddingLeft: '2.5rem' }} 
+                        placeholder="seller@business.com" 
+                        value={forgotEmail}
+                        onChange={(e) => setForgotEmail(e.target.value)}
+                        required
+                      />
+                    </div>
                   </div>
-                </div>
 
-                <div className="form-group">
-                  <label className="form-label">Phone Number</label>
-                  <div style={{ position: 'relative' }}>
-                    <Phone size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
-                    <input 
-                      type="tel" 
-                      className="form-control" 
-                      style={{ paddingLeft: '2.5rem' }} 
-                      placeholder="e.g. 9876543210" 
-                      value={phoneNumber}
-                      onChange={(e) => setPhoneNumber(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Business Address</label>
-                  <div style={{ position: 'relative' }}>
-                    <MapPin size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
-                    <input 
-                      type="text" 
-                      className="form-control" 
-                      style={{ paddingLeft: '2.5rem' }} 
-                      placeholder="e.g. 45, Market Yard, Pune" 
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
-              </>
-            )}
-
-            <div className="form-group">
-              <label className="form-label">Email Address</label>
-              <div style={{ position: 'relative' }}>
-                <Mail size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
-                <input 
-                  type="email" 
-                  className="form-control" 
-                  style={{ paddingLeft: '2.5rem' }} 
-                  placeholder="name@business.com" 
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="form-group" style={{ marginBottom: '1.75rem' }}>
-              <label className="form-label">Password</label>
-              <div style={{ position: 'relative' }}>
-                <Lock size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
-                <input 
-                  type="password" 
-                  className="form-control" 
-                  style={{ paddingLeft: '2.5rem' }} 
-                  placeholder="••••••••" 
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <button 
-              type="submit" 
-              className="btn btn-primary" 
-              style={{ width: '100%', justifyContent: 'center', height: '44px' }}
-              disabled={authLoading}
-            >
-              {authLoading ? (
-                <Loader className="animate-spin" size={18} />
-              ) : (
-                isLogin ? 'Sign In' : 'Create Seller Account'
+                  <button 
+                    type="submit" 
+                    className="btn btn-primary" 
+                    style={{ width: '100%', justifyContent: 'center', height: '44px' }}
+                    disabled={authLoading}
+                  >
+                    {authLoading ? <Loader className="animate-spin" size={18} /> : 'Send Reset Code'}
+                  </button>
+                </form>
               )}
-            </button>
-          </form>
 
-          <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
-            <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-              {isLogin ? "Don't have a seller account? " : "Already have a seller account? "}
-            </span>
-            <a 
-              href="#" 
-              style={{ fontSize: '0.85rem', fontWeight: 500 }}
-              onClick={(e) => {
-                e.preventDefault();
-                setIsLogin(!isLogin);
-                setAuthError(null);
-              }}
-            >
-              {isLogin ? 'Register Here' : 'Sign In Here'}
-            </a>
-          </div>
+              {forgotStep === 'reset' && (
+                <form onSubmit={handleResetPasswordSubmit}>
+                  {forgotDevCode && (
+                    <div style={{
+                      backgroundColor: 'rgba(52, 211, 153, 0.12)',
+                      border: '1px solid rgba(52, 211, 153, 0.4)',
+                      color: 'var(--text-success)',
+                      padding: '0.6rem 0.8rem',
+                      borderRadius: 'var(--radius-sm)',
+                      fontSize: '0.85rem',
+                      marginBottom: '1.2rem',
+                      textAlign: 'center'
+                    }}>
+                      💡 Dev Mode Code: <strong>{forgotDevCode}</strong>
+                    </div>
+                  )}
+
+                  <div className="form-group" style={{ marginBottom: '1rem' }}>
+                    <label className="form-label">6-Digit Reset Code</label>
+                    <input 
+                      type="text" 
+                      className="form-control" 
+                      placeholder="e.g. 123456" 
+                      maxLength={6}
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                      required
+                    />
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: '1rem' }}>
+                    <label className="form-label">New Password</label>
+                    <div style={{ position: 'relative' }}>
+                      <Lock size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                      <input 
+                        type="password" 
+                        className="form-control" 
+                        style={{ paddingLeft: '2.5rem' }} 
+                        placeholder="Minimum 6 characters" 
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+                    <label className="form-label">Confirm New Password</label>
+                    <div style={{ position: 'relative' }}>
+                      <Lock size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                      <input 
+                        type="password" 
+                        className="form-control" 
+                        style={{ paddingLeft: '2.5rem' }} 
+                        placeholder="Re-enter new password" 
+                        value={confirmNewPassword}
+                        onChange={(e) => setConfirmNewPassword(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <button 
+                    type="submit" 
+                    className="btn btn-primary" 
+                    style={{ width: '100%', justifyContent: 'center', height: '44px' }}
+                    disabled={authLoading}
+                  >
+                    {authLoading ? <Loader className="animate-spin" size={18} /> : 'Reset Password'}
+                  </button>
+
+                  <div style={{ textAlign: 'center', marginTop: '1rem' }}>
+                    <button
+                      type="button"
+                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '0.82rem', cursor: 'pointer' }}
+                      onClick={handleForgotPasswordRequest}
+                      disabled={forgotCooldown > 0 || authLoading}
+                    >
+                      {forgotCooldown > 0 ? `Resend Code in ${forgotCooldown}s` : 'Resend Code'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {forgotStep === 'success' && (
+                <div style={{ textAlign: 'center', padding: '1rem 0' }}>
+                  <CheckCircle size={44} style={{ color: 'var(--text-success)', margin: '0 auto 0.75rem auto' }} />
+                  <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
+                    Password Reset Successful!
+                  </h3>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
+                    You can now sign in to your seller portal account with your new password.
+                  </p>
+                  <button 
+                    type="button" 
+                    className="btn btn-primary" 
+                    style={{ width: '100%', justifyContent: 'center', height: '42px' }}
+                    onClick={() => {
+                      setIsForgotPassword(false);
+                      setIsLogin(true);
+                      setPassword('');
+                      setAuthError(null);
+                    }}
+                  >
+                    Proceed to Sign In
+                  </button>
+                </div>
+              )}
+
+              <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
+                <a 
+                  href="#" 
+                  style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', textDecoration: 'none' }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setIsForgotPassword(false);
+                    setAuthError(null);
+                  }}
+                >
+                  &larr; Back to Sign In
+                </a>
+              </div>
+            </div>
+          ) : (
+            <>
+              <form onSubmit={handleAuthSubmit}>
+                {!isLogin && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Business Name</label>
+                      <div style={{ position: 'relative' }}>
+                        <Store size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                        <input 
+                          type="text" 
+                          className="form-control" 
+                          style={{ paddingLeft: '2.5rem' }} 
+                          placeholder="e.g. GreenEarth Organics" 
+                          value={businessName}
+                          onChange={(e) => setBusinessName(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Phone Number</label>
+                      <div style={{ position: 'relative' }}>
+                        <Phone size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                        <input 
+                          type="tel" 
+                          className="form-control" 
+                          style={{ paddingLeft: '2.5rem' }} 
+                          placeholder="e.g. 9876543210" 
+                          value={phoneNumber}
+                          onChange={(e) => setPhoneNumber(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Business Address</label>
+                      <div style={{ position: 'relative' }}>
+                        <MapPin size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                        <input 
+                          type="text" 
+                          className="form-control" 
+                          style={{ paddingLeft: '2.5rem' }} 
+                          placeholder="e.g. 45, Market Yard, Pune" 
+                          value={address}
+                          onChange={(e) => setAddress(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div className="form-group">
+                  <label className="form-label">Email Address</label>
+                  <div style={{ position: 'relative' }}>
+                    <Mail size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                    <input 
+                      type="email" 
+                      className="form-control" 
+                      style={{ paddingLeft: '2.5rem' }} 
+                      placeholder="name@business.com" 
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: isLogin ? '1rem' : '1.75rem' }}>
+                  <label className="form-label">Password</label>
+                  <div style={{ position: 'relative' }}>
+                    <Lock size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+                    <input 
+                      type="password" 
+                      className="form-control" 
+                      style={{ paddingLeft: '2.5rem' }} 
+                      placeholder="••••••••" 
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  {isLogin && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.4rem' }}>
+                      <a 
+                        href="#" 
+                        style={{ fontSize: '0.8rem', color: 'var(--brand-primary, #10b981)', textDecoration: 'none', fontWeight: 500 }}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setIsForgotPassword(true);
+                          setForgotEmail(email || '');
+                          setForgotStep('request');
+                          setResetCode('');
+                          setNewPassword('');
+                          setConfirmNewPassword('');
+                          setForgotDevCode(null);
+                          setAuthError(null);
+                        }}
+                      >
+                        Forgot Password?
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                <button 
+                  type="submit" 
+                  className="btn btn-primary" 
+                  style={{ width: '100%', justifyContent: 'center', height: '44px' }}
+                  disabled={authLoading}
+                >
+                  {authLoading ? (
+                    <Loader className="animate-spin" size={18} />
+                  ) : (
+                    isLogin ? 'Sign In' : 'Create Seller Account'
+                  )}
+                </button>
+              </form>
+
+              <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                  {isLogin ? "Don't have a seller account? " : "Already have a seller account? "}
+                </span>
+                <a 
+                  href="#" 
+                  style={{ fontSize: '0.85rem', fontWeight: 500 }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setIsLogin(!isLogin);
+                    setAuthError(null);
+                  }}
+                >
+                  {isLogin ? 'Register Here' : 'Sign In Here'}
+                </a>
+              </div>
+            </>
+          )}
         </div>
       </div>
     );
@@ -709,15 +1054,98 @@ function App() {
               <Package size={20} /> Products
             </a>
           </li>
+          <li className={`sidebar-item ${activeTab === 'orders' ? 'active' : ''}`}>
+            <a href="#orders" onClick={() => setActiveTab('orders')}>
+              <ShoppingBag size={20} /> Orders
+            </a>
+          </li>
           <li className={`sidebar-item ${activeTab === 'inventory' ? 'active' : ''}`}>
             <a href="#inventory" onClick={() => setActiveTab('inventory')}>
               <ShoppingBag size={20} /> Inventory
             </a>
           </li>
-          <li className={`sidebar-item ${activeTab === 'orders' ? 'active' : ''}`}>
-            <a href="#orders" onClick={() => setActiveTab('orders')}>
-              <ShoppingBag size={20} /> Orders
+          <li className="sidebar-item" style={{ position: 'relative' }}>
+            <a 
+              href="#settings" 
+              onClick={(e) => { e.preventDefault(); setShowSellerSettingsDropdown(!showSellerSettingsDropdown); }} 
+              style={{ justifyContent: 'space-between' }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}><Settings size={20} /> Settings</span>
+              <span style={{ fontWeight: 'bold' }}>⋮</span>
             </a>
+            
+            {showSellerSettingsDropdown && (
+              <div 
+                className="action-dropdown"
+                style={{
+                  position: 'absolute',
+                  left: '10px',
+                  bottom: '100%',
+                  backgroundColor: '#1f2937',
+                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                  borderRadius: '4px',
+                  boxShadow: '0 -4px 12px rgba(0,0,0,0.5)',
+                  zIndex: 100,
+                  minWidth: '180px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  padding: '4px 0'
+                }}
+              >
+                <button 
+                  style={{
+                    padding: '8px 12px',
+                    background: 'none',
+                    border: 'none',
+                    color: '#f3f4f6',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem'
+                  }}
+                  onClick={() => {
+                    setShowSellerSettingsDropdown(false);
+                    alert(`Shop Details:\n\nBusiness: ${userProfile?.sellerProfile?.businessName}\nEmail: ${userProfile?.email}\nPhone: ${userProfile?.sellerProfile?.phoneNumber}\nAddress: ${userProfile?.sellerProfile?.address}`);
+                  }}
+                >
+                  📄 Shop Info Summary
+                </button>
+                <button 
+                  style={{
+                    padding: '8px 12px',
+                    background: 'none',
+                    border: 'none',
+                    color: '#f87171',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem',
+                    borderTop: '1px solid rgba(255, 255, 255, 0.05)'
+                  }}
+                  onClick={async () => {
+                    setShowSellerSettingsDropdown(false);
+                    if (!confirm('Are you sure you want to deactivate your seller account?\n\nYou will be logged out and cannot sell anymore.')) return;
+                    if (!confirm('CONFIRM DEACTIVATION:\n\nProceed to disable active seller access?')) return;
+                    
+                    try {
+                      const res = await fetch(`${API_BASE_URL}/auth/deactivate`, {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${token}` }
+                      });
+                      if (res.ok) {
+                        alert('Seller account deactivated successfully.');
+                        handleLogout();
+                      } else {
+                        alert('Deactivation failed.');
+                      }
+                    } catch (err) {
+                      console.error(err);
+                      alert('Network error.');
+                    }
+                  }}
+                >
+                  ⚠️ Deactivate Shop
+                </button>
+              </div>
+            )}
           </li>
         </ul>
 
@@ -852,162 +1280,7 @@ function App() {
               </button>
             </div>
 
-            {/* Product Add/Edit Modal */}
-            {isModalOpen && (
-              <div style={{ 
-                position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, 
-                backgroundColor: 'rgba(0,0,0,0.7)', display: 'flex', 
-                justifyContent: 'center', alignItems: 'center', zIndex: 100,
-                padding: '1rem'
-              }}>
-                <div className="glass-card" style={{ width: '100%', maxWidth: '580px', maxHeight: '90vh', overflowY: 'auto' }}>
-                  <h3 style={{ fontSize: '1.25rem', marginBottom: '1.5rem' }}>
-                    {editingProduct ? 'Edit Product Parameters' : 'Create New Agriculture Product'}
-                  </h3>
-
-                  <form onSubmit={handleProductSubmit}>
-                    {!editingProduct && (
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                        <div className="form-group">
-                          <label className="form-label">Category</label>
-                          <select className="form-control" value={selectedCatId} onChange={(e) => { setSelectedCatId(e.target.value); setSelectedSubId(''); }} required>
-                            <option value="">Select Category</option>
-                            {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                          </select>
-                        </div>
-                        <div className="form-group">
-                          <label className="form-label">Subcategory</label>
-                          <select className="form-control" value={selectedSubId} onChange={(e) => setSelectedSubId(e.target.value)} required disabled={!selectedCatId}>
-                            <option value="">Select Subcategory</option>
-                            {activeSubcategories.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                          </select>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="form-group">
-                      <label className="form-label">Product Name</label>
-                      <input type="text" className="form-control" value={prodName} onChange={e => setProdName(e.target.value)} placeholder="e.g. Hybrid Cabbage Seeds" required />
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Description</label>
-                      <textarea className="form-control" style={{ minHeight: '80px' }} value={prodDesc} onChange={e => setProdDesc(e.target.value)} placeholder="Product crop specifications..." required />
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                      <div className="form-group">
-                        <label className="form-label">Brand</label>
-                        <input type="text" className="form-control" value={prodBrand} onChange={e => setProdBrand(e.target.value)} placeholder="e.g. Mahyco" required />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Unit</label>
-                        <select className="form-control" value={prodUnit} onChange={e => setProdUnit(e.target.value)} required>
-                          <option value="Packet">Packet</option>
-                          <option value="Bag">Bag</option>
-                          <option value="Bottle">Bottle</option>
-                          <option value="Kg">Kg</option>
-                          <option value="Quintal">Quintal</option>
-                          <option value="Piece">Piece</option>
-                          <option value="Kit">Kit</option>
-                          <option value="Roll">Roll</option>
-                          <option value="Litre">Litre</option>
-                          <option value="Unit">Unit</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
-                      <div className="form-group">
-                        <label className="form-label">Original MRP (₹) *</label>
-                        <input type="number" step="0.01" className="form-control" value={prodPrice} onChange={e => setProdPrice(e.target.value)} required />
-                      </div>
-                      <div className="form-group">
-                        <label className="form-label">Selling Price (₹) *</label>
-                        <input type="number" step="0.01" className="form-control" value={prodDiscount} onChange={e => setProdDiscount(e.target.value)} required />
-                      </div>
-                      {!editingProduct && (
-                        <div className="form-group">
-                          <label className="form-label">Initial Stock *</label>
-                          <input type="number" className="form-control" value={prodStock} onChange={e => setProdStock(e.target.value)} required />
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Auto Discount Display */}
-                    {(() => {
-                      const mrp = parseFloat(prodPrice);
-                      const sellPrice = parseFloat(prodDiscount);
-                      if (!isNaN(mrp) && !isNaN(sellPrice) && mrp > 0 && sellPrice > 0) {
-                        const amt = mrp - sellPrice;
-                        const pct = Math.round((amt / mrp) * 100);
-                        return (
-                          <div style={{ 
-                            fontSize: '0.85rem', 
-                            color: sellPrice > mrp ? 'var(--text-danger)' : 'var(--text-success)', 
-                            fontWeight: 500, 
-                            marginBottom: '1rem' 
-                          }}>
-                            {sellPrice > mrp 
-                              ? '⚠️ Selling Price cannot be greater than Original MRP' 
-                              : `Discount: ₹${amt.toFixed(2)} (${pct}% OFF)`
-                            }
-                          </div>
-                        );
-                      }
-                      return null;
-                    })()}
-
-                    {/* Image Upload Area */}
-                    <div className="form-group">
-                      <label className="form-label">Product Image *</label>
-                      <input 
-                        type="file" 
-                        accept=".jpg,.jpeg,.png,.webp" 
-                        className="form-control" 
-                        onChange={handleImageChange} 
-                        required={!editingProduct}
-                      />
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-                        Accepted types: JPG, JPEG, PNG, WEBP. Max size 5MB.
-                      </p>
-
-                      {productImagePreview && (
-                        <div style={{ position: 'relative', marginTop: '0.75rem', display: 'inline-block' }}>
-                          <img 
-                            src={productImagePreview} 
-                            alt="Preview" 
-                            style={{ width: '120px', height: '120px', objectFit: 'cover', borderRadius: '6px', border: '1px solid var(--border-color)' }}
-                          />
-                          <button 
-                            type="button" 
-                            style={{ 
-                              position: 'absolute', top: '-8px', right: '-8px', 
-                              backgroundColor: 'var(--text-danger)', color: '#fff', 
-                              border: 'none', borderRadius: '50%', width: '22px', height: '22px', 
-                              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px' 
-                            }}
-                            onClick={() => { setProductImageBase64(''); setProductImagePreview(''); }}
-                          >
-                            X
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Specifications (JSON or text)</label>
-                      <input type="text" className="form-control" value={prodSpecs} onChange={e => setProdSpecs(e.target.value)} placeholder="Germination rate, purity..." />
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '1rem', marginTop: '2rem', justifyContent: 'flex-end' }}>
-                      <button type="button" className="btn btn-secondary" onClick={() => { setIsModalOpen(false); resetProductForm(); }}>Cancel</button>
-                      <button type="submit" className="btn btn-primary">Save Product</button>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            )}
+            {/* Modal removed to root portal level */}
 
             {/* Products Table */}
             <div className="glass-card">
@@ -1216,6 +1489,219 @@ function App() {
           </div>
         )}
       </main>
+
+      {/* Centered Add/Edit Product Overlay Modal */}
+      {isModalOpen && (
+        <div 
+          onClick={handleOutsideClick}
+          style={{ 
+            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, 
+            backgroundColor: 'rgba(0,0,0,0.65)', display: 'flex', 
+            justifyContent: 'center', alignItems: 'center', zIndex: 1100,
+            padding: '1rem', backdropFilter: 'blur(3px)'
+          }}
+        >
+          <div className="glass-card" style={{ width: '100%', maxWidth: '600px', maxHeight: '90vh', overflowY: 'auto', padding: '2rem', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }}>
+              <h3 style={{ fontSize: '1.35rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
+                {editingProduct ? 'Edit Product Parameters' : 'Add New Agriculture Product'}
+              </h3>
+              <button 
+                type="button" 
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '1.5rem', cursor: 'pointer', outline: 'none' }}
+                onClick={() => { setIsModalOpen(false); resetProductForm(); }}
+              >
+                &times;
+              </button>
+            </div>
+
+            {modalError && (
+              <div style={{ 
+                padding: '0.75rem 1rem', 
+                backgroundColor: 'rgba(239, 68, 68, 0.08)', 
+                border: '1px solid rgba(239, 68, 68, 0.25)', 
+                color: '#ef4444', 
+                borderRadius: '6px', 
+                marginBottom: '1.25rem', 
+                fontSize: '0.85rem',
+                fontWeight: 500
+              }}>
+                ⚠️ {modalError}
+              </div>
+            )}
+
+            <form onSubmit={handleProductSubmit}>
+              {!editingProduct && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                  <div className="form-group">
+                    <label className="form-label">Category *</label>
+                    <select className="form-control" value={selectedCatId} onChange={(e) => { setSelectedCatId(e.target.value); setSelectedSubId(''); }} required>
+                      <option value="">Select Category</option>
+                      {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Subcategory *</label>
+                    <select className="form-control" value={selectedSubId} onChange={(e) => setSelectedSubId(e.target.value)} required disabled={!selectedCatId}>
+                      <option value="">Select Subcategory</option>
+                      {activeSubcategories.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <div className="form-group" style={{ marginBottom: '1rem' }}>
+                <label className="form-label">Product Name *</label>
+                <input type="text" className="form-control" value={prodName} onChange={e => setProdName(e.target.value)} placeholder="e.g. Hybrid Cabbage Seeds" required />
+              </div>
+
+              <div className="form-group" style={{ marginBottom: '1rem' }}>
+                <label className="form-label">Description *</label>
+                <textarea className="form-control" style={{ minHeight: '80px' }} value={prodDesc} onChange={e => setProdDesc(e.target.value)} placeholder="Product crop specifications..." required />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                <div className="form-group">
+                  <label className="form-label">Brand / Manufacturer *</label>
+                  <input type="text" className="form-control" value={prodBrand} onChange={e => setProdBrand(e.target.value)} placeholder="e.g. Mahyco" required />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Unit *</label>
+                  <select className="form-control" value={prodUnit} onChange={e => setProdUnit(e.target.value)} required>
+                    <option value="Packet">Packet</option>
+                    <option value="Bag">Bag</option>
+                    <option value="Bottle">Bottle</option>
+                    <option value="Kg">Kg</option>
+                    <option value="Quintal">Quintal</option>
+                    <option value="Piece">Piece</option>
+                    <option value="Kit">Kit</option>
+                    <option value="Roll">Roll</option>
+                    <option value="Litre">Litre</option>
+                    <option value="Unit">Unit</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: editingProduct ? '1fr 1fr' : '1fr 1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                <div className="form-group">
+                  <label className="form-label">Original MRP (₹) *</label>
+                  <input type="number" step="0.01" className="form-control" value={prodPrice} onChange={e => setProdPrice(e.target.value)} placeholder="MRP" required />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Selling Price (₹) *</label>
+                  <input type="number" step="0.01" className="form-control" value={prodDiscount} onChange={e => setProdDiscount(e.target.value)} placeholder="Price" required />
+                </div>
+                {!editingProduct && (
+                  <div className="form-group">
+                    <label className="form-label">Stock Quantity *</label>
+                    <input type="number" className="form-control" value={prodStock} onChange={e => setProdStock(e.target.value)} placeholder="Initial stock" required />
+                  </div>
+                )}
+              </div>
+
+              {/* Dynamic Discount Display */}
+              {(() => {
+                const mrp = parseFloat(prodPrice);
+                const sellPrice = parseFloat(prodDiscount);
+                if (!isNaN(mrp) && !isNaN(sellPrice) && mrp > 0 && sellPrice > 0) {
+                  const amt = mrp - sellPrice;
+                  const pct = Math.round((amt / mrp) * 100);
+                  if (sellPrice <= mrp) {
+                    return (
+                      <div style={{ 
+                        fontSize: '0.85rem', 
+                        color: 'var(--primary-accent)', 
+                        fontWeight: 600, 
+                        marginBottom: '1rem',
+                        backgroundColor: 'rgba(45, 106, 79, 0.08)',
+                        padding: '0.5rem 0.75rem',
+                        borderRadius: '4px',
+                        display: 'inline-block'
+                      }}>
+                        🏷️ ₹{amt.toFixed(2)} OFF ({pct}% OFF)
+                      </div>
+                    );
+                  }
+                }
+                return null;
+              })()}
+
+              {/* Image Upload Area */}
+              <div className="form-group" style={{ marginBottom: '1rem' }}>
+                <label className="form-label">Product Images {editingProduct ? '' : '*'}</label>
+                <input 
+                  type="file" 
+                  accept=".jpg,.jpeg,.png,.webp" 
+                  className="form-control" 
+                  multiple
+                  onChange={handleImageChange} 
+                  required={!editingProduct && uploadedImages.length === 0}
+                />
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+                  Select one or more images from your computer (JPG, JPEG, PNG, WEBP). Max size 5MB. First image selected becomes primary by default.
+                </p>
+
+                {uploadedImages.length > 0 && (
+                  <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
+                    {uploadedImages.map((img, index) => {
+                      const srcUrl = img.data || (img.imageUrl?.startsWith('http') ? img.imageUrl : `${API_BASE_URL.replace('/api', '')}${img.imageUrl}`);
+                      return (
+                        <div key={index} style={{ position: 'relative', border: img.isPrimary ? '2px solid #52b788' : '1px solid var(--border-color)', borderRadius: '6px', padding: '4px', backgroundColor: img.isPrimary ? 'rgba(82, 183, 136, 0.15)' : 'transparent', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                          <img 
+                            src={srcUrl} 
+                            alt={`Preview ${index}`} 
+                            style={{ width: '80px', height: '80px', objectFit: 'cover', borderRadius: '4px' }}
+                          />
+                          <div style={{ display: 'flex', gap: '4px', marginTop: '6px', width: '100%', justifyContent: 'space-between' }}>
+                            <button
+                              type="button"
+                              onClick={() => setPrimaryImage(index)}
+                              style={{
+                                fontSize: '9px',
+                                padding: '2px 4px',
+                                cursor: 'pointer',
+                                border: 'none',
+                                borderRadius: '3px',
+                                backgroundColor: img.isPrimary ? '#52b788' : '#374151',
+                                color: '#fff'
+                              }}
+                            >
+                              {img.isPrimary ? '★ Primary' : 'Make Primary'}
+                            </button>
+                            <button 
+                              type="button" 
+                              style={{ 
+                                backgroundColor: '#ef4444', color: '#fff', 
+                                border: 'none', borderRadius: '3px', padding: '2px 6px',
+                                cursor: 'pointer', fontSize: '9px', fontWeight: 'bold'
+                              }}
+                              onClick={() => removeUploadedImage(index)}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+                <label className="form-label">Specifications (Optional)</label>
+                <input type="text" className="form-control" value={prodSpecs} onChange={e => setProdSpecs(e.target.value)} placeholder="e.g. Purity: 98%, Moisture: 8%" />
+              </div>
+
+              <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end', borderTop: '1px solid var(--border-color)', paddingTop: '1rem', marginTop: '1rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => { setIsModalOpen(false); resetProductForm(); }}>Cancel</button>
+                <button type="submit" className="btn btn-primary">
+                  {editingProduct ? 'Update Product' : 'Add Product'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

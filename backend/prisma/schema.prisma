@@ -1,10 +1,273 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
-generator client {
-  provider = "prisma-client-js"
+model User {
+  id            Int            @id @default(autoincrement())
+  email         String         @unique
+  password      String
+  role          Role
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  isActive      Boolean        @default(true)
+  addresses     Address[]
+  cart          Cart?
+  farmerProfile FarmerProfile?
+  notifications Notification[]
+  orders        Order[]
+  reviews       Review[]
+  sellerProfile SellerProfile?
+  wishlist      Wishlist?
+
+  @@index([email])
+}
+
+model FarmerProfile {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @unique
+  name        String
+  phoneNumber String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SellerProfile {
+  id                 Int                  @id @default(autoincrement())
+  userId             Int                  @unique
+  businessName       String
+  phoneNumber        String
+  gstin              String?
+  pan                String?
+  address            String
+  verificationStatus VerificationStatus   @default(PENDING)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  businessType       String?
+  city               String?
+  description        String?
+  district           String?
+  postalCode         String?
+  rejectionReason    String?
+  state              String?
+  street             String?
+  products           Product[]
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verifications      SellerVerification[]
+}
+
+model SellerVerification {
+  id              Int           @id @default(autoincrement())
+  sellerProfileId Int
+  documentType    String
+  documentUrl     String
+  submittedAt     DateTime      @default(now())
+  reviewedAt      DateTime?
+  comments        String?
+  sellerProfile   SellerProfile @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
+}
+
+model Address {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  street       String
+  city         String
+  state        String
+  postalCode   String
+  country      String   @default("India")
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  district     String?
+  fullName     String?
+  mobileNumber String?
+  street2      String?
+  isDeleted    Boolean  @default(false)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders       Order[]
+}
+
+model Category {
+  id            Int           @id @default(autoincrement())
+  name          String        @unique
+  description   String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  subcategories Subcategory[]
+}
+
+model Subcategory {
+  id          Int       @id @default(autoincrement())
+  categoryId  Int
+  name        String
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  products    Product[]
+  category    Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, name])
+}
+
+model Product {
+  id             Int            @id @default(autoincrement())
+  sellerId       Int
+  subcategoryId  Int
+  name           String
+  description    String
+  brand          String
+  price          Float
+  discountPrice  Float?
+  unit           String
+  availability   Boolean        @default(true)
+  rating         Float          @default(0.0)
+  reviewCount    Int            @default(0)
+  status         ProductStatus  @default(ACTIVE)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  specifications String?
+  cartItems      CartItem[]
+  inventory      Inventory?
+  orderItems     OrderItem[]
+  seller         SellerProfile  @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  subcategory    Subcategory    @relation(fields: [subcategoryId], references: [id], onDelete: Cascade)
+  images         ProductImage[]
+  reviews        Review[]
+  wishlistItems  WishlistItem[]
+
+  @@index([subcategoryId])
+  @@index([sellerId])
+}
+
+model ProductImage {
+  id        Int      @id @default(autoincrement())
+  productId Int
+  imageUrl  String
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model Inventory {
+  id                Int      @id @default(autoincrement())
+  productId         Int      @unique
+  stock             Int      @default(0)
+  lowStockThreshold Int      @default(5)
+  updatedAt         DateTime @updatedAt
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model Cart {
+  id        Int        @id @default(autoincrement())
+  userId    Int        @unique
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+}
+
+model CartItem {
+  id        Int      @id @default(autoincrement())
+  cartId    Int
+  productId Int
+  quantity  Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, productId])
+}
+
+model Wishlist {
+  id        Int            @id @default(autoincrement())
+  userId    Int            @unique
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     WishlistItem[]
+}
+
+model WishlistItem {
+  id         Int      @id @default(autoincrement())
+  wishlistId Int
+  productId  Int
+  createdAt  DateTime @default(now())
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  wishlist   Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+
+  @@unique([wishlistId, productId])
+}
+
+model Order {
+  id            Int           @id @default(autoincrement())
+  userId        Int
+  addressId     Int
+  status        OrderStatus   @default(PENDING)
+  totalAmount   Float
+  paymentStatus PaymentStatus @default(PENDING)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  address       Address       @relation(fields: [addressId], references: [id])
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items         OrderItem[]
+  payments      Payment[]
+
+  @@index([userId])
+}
+
+model OrderItem {
+  id              Int      @id @default(autoincrement())
+  orderId         Int
+  productId       Int
+  quantity        Int
+  priceAtPurchase Float
+  createdAt       DateTime @default(now())
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product         Product  @relation(fields: [productId], references: [id])
+}
+
+model Payment {
+  id                Int           @id @default(autoincrement())
+  orderId           Int
+  razorpayOrderId   String        @unique
+  razorpayPaymentId String?       @unique
+  razorpaySignature String?
+  amount            Float
+  status            PaymentStatus @default(PENDING)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  order             Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model Review {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  productId Int
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+}
+
+model Notification {
+  id        Int              @id @default(autoincrement())
+  userId    Int
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  type      NotificationType @default(SYSTEM)
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 enum Role {
@@ -45,267 +308,4 @@ enum NotificationType {
   PAYMENT
   SYSTEM
   PROMOTIONAL
-}
-
-model User {
-  id            Int             @id @default(autoincrement())
-  email         String          @unique
-  password      String
-  role          Role
-  isActive      Boolean         @default(true)
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
-  farmerProfile FarmerProfile?
-  sellerProfile SellerProfile?
-  addresses     Address[]
-  cart          Cart?
-  wishlist      Wishlist?
-  orders        Order[]
-  reviews       Review[]
-  notifications Notification[]
-
-  @@index([email])
-}
-
-model FarmerProfile {
-  id          Int      @id @default(autoincrement())
-  userId      Int      @unique
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name        String
-  phoneNumber String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-}
-
-model SellerProfile {
-  id                 Int                  @id @default(autoincrement())
-  userId             Int                  @unique
-  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  businessName       String
-  phoneNumber        String
-  gstin              String?
-  pan                String?
-  address            String
-  description        String?
-  businessType       String?
-  street             String?
-  city               String?
-  district           String?
-  state              String?
-  postalCode         String?
-  rejectionReason    String?
-  verificationStatus VerificationStatus   @default(PENDING)
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
-  verifications      SellerVerification[]
-  products           Product[]
-}
-
-model SellerVerification {
-  id              Int           @id @default(autoincrement())
-  sellerProfileId Int
-  sellerProfile   SellerProfile @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
-  documentType    String
-  documentUrl     String
-  submittedAt     DateTime      @default(now())
-  reviewedAt      DateTime?
-  comments        String?
-}
-
-model Address {
-  id           Int      @id @default(autoincrement())
-  userId       Int
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  fullName     String?
-  mobileNumber String?
-  street       String
-  street2      String?
-  city         String
-  district     String?
-  state        String
-  postalCode   String
-  country      String   @default("India")
-  isDefault    Boolean  @default(false)
-  isDeleted    Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  orders       Order[]
-}
-
-model Category {
-  id            Int           @id @default(autoincrement())
-  name          String        @unique
-  description   String?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  subcategories Subcategory[]
-}
-
-model Subcategory {
-  id          Int       @id @default(autoincrement())
-  categoryId  Int
-  category    Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  name        String
-  description String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  products    Product[]
-
-  @@unique([categoryId, name])
-}
-
-model Product {
-  id            Int            @id @default(autoincrement())
-  sellerId      Int
-  seller        SellerProfile  @relation(fields: [sellerId], references: [id], onDelete: Cascade)
-  subcategoryId Int
-  subcategory   Subcategory    @relation(fields: [subcategoryId], references: [id], onDelete: Cascade)
-  name          String
-  description   String
-  brand         String
-  price         Float
-  discountPrice Float?
-  unit          String
-  availability  Boolean        @default(true)
-  rating        Float          @default(0.0)
-  reviewCount   Int            @default(0)
-  status        ProductStatus  @default(ACTIVE)
-  specifications String?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  images        ProductImage[]
-  inventory     Inventory?
-  cartItems     CartItem[]
-  wishlistItems WishlistItem[]
-  orderItems    OrderItem[]
-  reviews       Review[]
-
-  @@index([subcategoryId])
-  @@index([sellerId])
-}
-
-model ProductImage {
-  id        Int      @id @default(autoincrement())
-  productId Int
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  imageUrl  String
-  isPrimary Boolean  @default(false)
-  createdAt DateTime @default(now())
-}
-
-model Inventory {
-  id                Int      @id @default(autoincrement())
-  productId         Int      @unique
-  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  stock             Int      @default(0)
-  lowStockThreshold Int      @default(5)
-  updatedAt         DateTime @updatedAt
-}
-
-model Cart {
-  id        Int        @id @default(autoincrement())
-  userId    Int        @unique
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  items     CartItem[]
-}
-
-model CartItem {
-  id        Int      @id @default(autoincrement())
-  cartId    Int
-  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  productId Int
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  quantity  Int      @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([cartId, productId])
-}
-
-model Wishlist {
-  id        Int            @id @default(autoincrement())
-  userId    Int            @unique
-  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
-  items     WishlistItem[]
-}
-
-model WishlistItem {
-  id         Int      @id @default(autoincrement())
-  wishlistId Int
-  wishlist   Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
-  productId  Int
-  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  createdAt  DateTime @default(now())
-
-  @@unique([wishlistId, productId])
-}
-
-model Order {
-  id            Int           @id @default(autoincrement())
-  userId        Int
-  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  addressId     Int
-  address       Address       @relation(fields: [addressId], references: [id])
-  status        OrderStatus   @default(PENDING)
-  totalAmount   Float
-  paymentStatus PaymentStatus @default(PENDING)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  items         OrderItem[]
-  payments      Payment[]
-
-  @@index([userId])
-}
-
-model OrderItem {
-  id              Int      @id @default(autoincrement())
-  orderId         Int
-  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId       Int
-  product         Product  @relation(fields: [productId], references: [id])
-  quantity        Int
-  priceAtPurchase Float
-  createdAt       DateTime @default(now())
-}
-
-model Payment {
-  id                 Int           @id @default(autoincrement())
-  orderId            Int
-  order              Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  razorpayOrderId    String        @unique
-  razorpayPaymentId  String?       @unique
-  razorpaySignature  String?
-  amount             Float
-  status             PaymentStatus @default(PENDING)
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
-}
-
-model Review {
-  id        Int      @id @default(autoincrement())
-  userId    Int
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  productId Int
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  rating    Int
-  comment   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([userId, productId])
-}
-
-model Notification {
-  id        Int              @id @default(autoincrement())
-  userId    Int
-  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title     String
-  message   String
-  isRead    Boolean          @default(false)
-  type      NotificationType @default(SYSTEM)
-  createdAt DateTime         @default(now())
 }
