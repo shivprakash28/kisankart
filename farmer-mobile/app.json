@@ -5,9 +5,10 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
     "splash": {
       "resizeMode": "contain",
-      "backgroundColor": "#0b0f19"
+      "backgroundColor": "#b0bf19"
     },
     "assetBundlePatterns": [
       "**/*"

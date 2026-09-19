@@ -1,5 +1,6 @@
 import RazorpayCheckout from 'react-native-razorpay';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { 
   StyleSheet, 
   Text, 
@@ -86,7 +87,7 @@ interface Order {
 }
 
 const API_BASE_URL = Platform.OS === 'android'
-  ? 'http://192.168.0.112:5000/api'
+  ? 'http://192.168.29.75:5000/api'
   : (typeof window !== 'undefined' && window.location && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
       ? `http://${window.location.hostname}:5000/api`
       : 'http://localhost:5000/api');
@@ -437,6 +438,7 @@ export default function App() {
   const [cartTotals, setCartTotals] = useState<any>({ subtotal: 0, discount: 0, total: 0 });
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [lastPlacedOrder, setLastPlacedOrder] = useState<any | null>(null);
 
   // Authentication State
   const [isLogin, setIsLogin] = useState(true);
@@ -449,6 +451,7 @@ export default function App() {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+  const [isRestoringSession, setIsRestoringSession] = useState(true);
   
   // Registration OTP flow states
   const [otpCode, setOtpCode] = useState('');
@@ -470,6 +473,53 @@ export default function App() {
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [forgotDevCode, setForgotDevCode] = useState<string | null>(null);
   const [forgotCooldown, setForgotCooldown] = useState(0);
+
+  // Restore the saved login session when the app starts.
+  const restoreSession = async () => {
+    try {
+      const savedToken = await AsyncStorage.getItem('kisankart_token');
+      const savedUser = await AsyncStorage.getItem('kisankart_user');
+
+      if (!savedToken || !savedUser) {
+        setIsRestoringSession(false);
+        return;
+      }
+
+      // Restore the saved session into memory first.
+      const parsedUser = JSON.parse(savedUser);
+      setToken(savedToken);
+      setUserProfile(parsedUser);
+
+      // Validate the saved JWT against an authenticated endpoint.
+      // A 401/403 means the token is no longer valid, so clear the session.
+      try {
+        const validationResponse = await fetch(`${API_BASE_URL}/addresses`, {
+          headers: { 'Authorization': `Bearer ${savedToken}` },
+        });
+
+        if (validationResponse.status === 401 || validationResponse.status === 403) {
+          await AsyncStorage.multiRemove(['kisankart_token', 'kisankart_user']);
+          setToken(null);
+          setUserProfile(null);
+        }
+      } catch (validationError) {
+        // Keep the saved session when validation cannot reach the server.
+        // Existing API calls will handle connectivity issues normally.
+        console.warn('Saved session validation skipped:', validationError);
+      }
+    } catch (error) {
+      console.error('Failed to restore saved session:', error);
+      await AsyncStorage.multiRemove(['kisankart_token', 'kisankart_user']);
+      setToken(null);
+      setUserProfile(null);
+    } finally {
+      setIsRestoringSession(false);
+    }
+  };
+
+  useEffect(() => {
+    restoreSession();
+  }, []);
 
   // Auto-play timer for hero slider
   useEffect(() => {
@@ -1350,10 +1400,20 @@ useEffect(() => {
     const verifyJson = await verifyResponse.json();
 
     if (verifyResponse.ok) {
-      Alert.alert(
-        'Payment Successful',
-        'Your order has been placed successfully.'
-      );
+      const createdOrder = json.data?.order;
+      const confirmedOrder = {
+        ...createdOrder,
+        id: createdOrder?.id || (orders.length > 0 ? orders[0].id : 1),
+        orderNumber: createdOrder?.id ? `KK${String(createdOrder.id).padStart(8, '0')}` : undefined,
+        status: 'CONFIRMED',
+        paymentStatus: 'PAID',
+        paymentMethod: 'Razorpay (UPI)',
+        totalAmount: createdOrder?.totalAmount || amount,
+        createdAt: createdOrder?.createdAt || new Date().toISOString(),
+      };
+      setLastPlacedOrder(confirmedOrder);
+      fetchOrders();
+      fetchCart();
       setActiveScreen('confirmation');
     } else {
       Alert.alert(
@@ -1370,7 +1430,8 @@ useEffect(() => {
     );
   }
 };
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await AsyncStorage.multiRemove(['kisankart_token', 'kisankart_user']);
     setToken(null);
     setUserProfile(null);
     setAuthError(null);
@@ -1388,6 +1449,7 @@ useEffect(() => {
     setSelectedDetailImage(null);
     setCurrentImageIndex(0);
     setSelectedOrderDetails(null);
+    setLastPlacedOrder(null);
   };
 
   const handleDeactivateAccount = async () => {
@@ -1465,7 +1527,13 @@ useEffect(() => {
         }
 
         setToken(json.data.token);
-        setUserProfile(json.data.user);
+          setUserProfile(json.data.user);
+
+          await AsyncStorage.setItem('kisankart_token', json.data.token);
+          await AsyncStorage.setItem(
+            'kisankart_user',
+            JSON.stringify(json.data.user)
+          );
       } else {
         // Register / OTP Flow
         if (!isOtpSent) {
@@ -1530,6 +1598,18 @@ useEffect(() => {
           // Verification success: Log in automatically
           setToken(json.data.token);
           setUserProfile(json.data.user);
+
+          // Save session for persistent login
+          await AsyncStorage.setItem(
+            'kisankart_token',
+            json.data.token
+          );
+
+          await AsyncStorage.setItem(
+            'kisankart_user',
+            JSON.stringify(json.data.user)
+          );
+
           // Clean up states
           setFirstName('');
           setLastName('');
@@ -1724,6 +1804,19 @@ useEffect(() => {
     }
     return 'Account';
   };
+
+  // Show a short loading state while checking the saved login session.
+  if (isRestoringSession) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+          <ActivityIndicator size="large" color="#2E7D32" />
+          <Text style={{ marginTop: 12, color: '#4b5563' }}>Restoring your session...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   // 1. Render Unauthenticated Login/Register Screen
   if (!token || !userProfile) {
@@ -2615,7 +2708,9 @@ const popularProducts = products
                 </View>
 
                 {catalogError && (
-                  <View style={styles.errorBox}><Text style={styles.errorText}>{catalogError}</Text></View>
+                  <View style={styles.errorBox}>
+                    <Text style={styles.errorText}>{catalogError}</Text>
+                  </View>
                 )}
 
                 {/* Deals of the Day (Curated discounted agriculture inputs) */}
@@ -3649,14 +3744,19 @@ const popularProducts = products
                           <Text style={styles.submitBtnText}>Pay ₹{cartTotals.total.toLocaleString('en-IN')} 🚜</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity 
-                          style={[styles.toggleBtn, { marginTop: 10 }]} 
-                          onPress={() => setCheckoutStep('address')}
-                        >
-                          <Text style={[styles.toggleBtnText, { color: '#4b5563', fontSize: 12 }]}>
-                            ← Edit Delivery Address
-                          </Text>
-                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.toggleBtn, { marginTop: 10 }]}
+                              onPress={() => setCheckoutStep('address')}
+                            >
+                              <Text
+                                style={[
+                                  styles.toggleBtnText,
+                                  { color: '#4b5563', fontSize: 12 },
+                                ]}
+                              >
+                                Back to Address
+                              </Text>
+                            </TouchableOpacity>
                       </View>
                     </View>
                   )}
@@ -3664,21 +3764,231 @@ const popularProducts = products
               </View>
             )}
 
-            {activeScreen === 'confirmation' && (
-              // Order Confirmation Screen
-              <View style={styles.centered}>
-                <Text style={{ fontSize: 60 }}>🎉</Text>
-                <Text style={styles.confirmationTitle}>Order Placed Successfully!</Text>
-                <Text style={styles.confirmationSubtitle}>Your sandbox order has been created. Inventory has been updated, and your cart is cleared.</Text>
-                
-                <TouchableOpacity 
-                  style={[styles.submitBtn, { width: 220, marginTop: 30 }]} 
-                  onPress={() => { setActiveTab('orders'); setActiveScreen('list'); setSelectedOrderDetails(null); }}
-                >
-                  <Text style={styles.submitBtnText}>View My Orders</Text>
-                </TouchableOpacity>
-              </View>
-            )}
+            {activeScreen === 'confirmation' && (() => {
+              const currentOrder = lastPlacedOrder || (orders.length > 0 ? orders[0] : null);
+              const orderNumberDisplay = currentOrder?.id 
+                ? `#KK${String(currentOrder.id).padStart(8, '0')}` 
+                : '#KK10024891';
+              
+              const orderDateDisplay = currentOrder?.createdAt
+                ? new Date(currentOrder.createdAt).toLocaleDateString('en-IN', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: 'numeric',
+                    minute: '2-digit',
+                    hour12: true,
+                  })
+                : new Date().toLocaleDateString('en-IN', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: 'numeric',
+                    minute: '2-digit',
+                    hour12: true,
+                  });
+
+              const paymentMethodDisplay = currentOrder?.paymentMethod || 'Razorpay (UPI)';
+              
+              const rawAmount = currentOrder?.totalAmount ?? cartTotals.total ?? 0;
+              const formattedAmount = `₹${Number(rawAmount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+              return (
+                <View style={styles.paymentSuccessScreen}>
+                  <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.paymentSuccessContent}
+                  >
+                    <View style={styles.successResponsiveContainer}>
+                      {/* 1. Payment Success Header */}
+                      <View style={styles.successHeader}>
+                        <View style={styles.successBrandArea}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            <Text style={{ fontSize: 24, marginRight: 6 }}>🌱</Text>
+                            <Text style={styles.successBrand}>KisanKart</Text>
+                          </View>
+                          <Text style={styles.successBrandTagline}>
+                            Everything Farmers Need, In One Place
+                          </Text>
+                        </View>
+
+                        <Text style={styles.successThankYou}>
+                          Thank you for{'\n'}supporting our farmers!
+                        </Text>
+                      </View>
+
+                      {/* 2. Success Icon with Subtle Confetti Effect */}
+                      <View style={styles.successIconArea}>
+                        <View style={styles.successIconWrapper}>
+                          {/* Outer subtle decorative glow */}
+                          <View style={styles.successIconGlowRing} />
+                          
+                          {/* Decorative sparkle accents */}
+                          <Text style={styles.confettiSparkle1}>✨</Text>
+                          <Text style={styles.confettiSparkle2}>🌱</Text>
+                          <Text style={styles.confettiSparkle3}>✨</Text>
+                          
+                          {/* Main Circular Green Indicator */}
+                          <View style={styles.successIconCircle}>
+                            <Feather name="check" size={52} color="#FFFFFF" />
+                          </View>
+                        </View>
+
+                        {/* 3. Success Message */}
+                        <Text style={styles.paymentSuccessTitle}>
+                          Payment Successful!
+                        </Text>
+
+                        <Text style={styles.paymentSuccessSubtitle}>
+                          Your order has been placed successfully.
+                        </Text>
+
+                        <Text style={styles.paymentSuccessShipping}>
+                          We'll notify you once it's shipped.
+                        </Text>
+                      </View>
+
+                      {/* 4. Order Details Card */}
+                      <View style={styles.orderSuccessCard}>
+                        {/* Header: Package Icon + Order Details + Real Order Number */}
+                        <View style={styles.orderSuccessHeader}>
+                          <View style={styles.orderSuccessIconBox}>
+                            <Feather name="package" size={20} color="#15803D" />
+                          </View>
+
+                          <Text style={styles.orderSuccessTitle}>
+                            Order Details
+                          </Text>
+
+                          <Text style={styles.orderSuccessNumber}>
+                            {orderNumberDisplay}
+                          </Text>
+                        </View>
+
+                        <View style={styles.successDivider} />
+
+                        {/* Order Date */}
+                        <View style={styles.successDetailRow}>
+                          <Text style={styles.successDetailLabel}>
+                            Order Date
+                          </Text>
+                          <Text style={styles.successDetailValue}>
+                            {orderDateDisplay}
+                          </Text>
+                        </View>
+
+                        {/* Payment Method */}
+                        <View style={styles.successDetailRow}>
+                          <Text style={styles.successDetailLabel}>
+                            Payment Method
+                          </Text>
+                          <Text style={styles.successDetailValue}>
+                            {paymentMethodDisplay}
+                          </Text>
+                        </View>
+
+                        {/* Total Amount */}
+                        <View style={styles.successDetailRow}>
+                          <Text style={styles.successDetailLabel}>
+                            Total Amount
+                          </Text>
+                          <Text style={styles.successAmount}>
+                            {formattedAmount}
+                          </Text>
+                        </View>
+
+                        {/* Order Status */}
+                        <View style={styles.successDetailRow}>
+                          <Text style={styles.successDetailLabel}>
+                            Order Status
+                          </Text>
+                          <View style={styles.orderPlacedBadge}>
+                            <View style={styles.orderPlacedDot} />
+                            <Text style={styles.orderPlacedText}>
+                              {currentOrder?.status ? `Order ${currentOrder.status.charAt(0).toUpperCase() + currentOrder.status.slice(1).toLowerCase()}` : 'Order Placed'}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.successDivider} />
+
+                        {/* 5. View Order Details Action Row */}
+                        <TouchableOpacity
+                          style={styles.viewOrderRow}
+                          activeOpacity={0.7}
+                          onPress={() => {
+                            if (currentOrder?.id) {
+                              fetchOrderById(currentOrder.id);
+                            } else if (currentOrder) {
+                              setSelectedOrderDetails(currentOrder);
+                            }
+                            setActiveTab('orders');
+                            setActiveScreen('list');
+                          }}
+                        >
+                          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                            <Feather name="file-text" size={17} color="#15803D" style={{ marginRight: 10 }} />
+                            <Text style={styles.viewOrderText}>
+                              View Order Details
+                            </Text>
+                          </View>
+                          <Feather name="chevron-right" size={20} color="#64748B" />
+                        </TouchableOpacity>
+                      </View>
+
+                      {/* 6. Continue Shopping Button */}
+                      <TouchableOpacity
+                        style={styles.continueShoppingButton}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          setActiveTab('home');
+                          setActiveScreen('list');
+                          setSelectedProductId(null);
+                        }}
+                      >
+                        <Feather name="shopping-bag" size={19} color="#FFFFFF" style={styles.successButtonIcon} />
+                        <Text style={styles.continueShoppingText}>
+                          Continue Shopping
+                        </Text>
+                      </TouchableOpacity>
+
+                      {/* 7. View My Orders Button */}
+                      <TouchableOpacity
+                        style={styles.viewOrdersButton}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          setSelectedOrderDetails(null);
+                          setActiveTab('orders');
+                          setActiveScreen('list');
+                        }}
+                      >
+                        <Feather name="list" size={19} color="#15803D" style={styles.successButtonIcon} />
+                        <Text style={styles.viewOrdersText}>
+                          View My Orders
+                        </Text>
+                      </TouchableOpacity>
+
+                      {/* 8. Sustainability / Thank-You Section */}
+                      <View style={styles.greenThankYouCard}>
+                        <View style={styles.greenThankYouIcon}>
+                          <Text style={{ fontSize: 26 }}>🌱</Text>
+                        </View>
+
+                        <View style={styles.greenThankYouTextArea}>
+                          <Text style={styles.greenThankYouTitle}>
+                            Together for a Greener Tomorrow
+                          </Text>
+
+                          <Text style={styles.greenThankYouSubtitle}>
+                            Thank you for choosing sustainable farming products and supporting our farmers.
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  </ScrollView>
+                </View>
+              );
+            })()}
           </View>
         )}
 
@@ -3990,17 +4300,59 @@ const popularProducts = products
                         <Text style={{ color: '#78350f', fontSize: 12 }}>Your application is waiting for admin approval.</Text>
                       </View>
                     ) : sellerApp.verificationStatus === 'REJECTED' ? (
-                      <View style={{ backgroundColor: '#fef2f2', borderLeftWidth: 4, borderColor: '#dc2626', padding: 12, borderRadius: 4, marginBottom: 8 }}>
-                        <Text style={{ color: '#b91c1c', fontWeight: 'bold', fontSize: 13, marginBottom: 2 }}>❌ Seller Application: REJECTED</Text>
-                        <Text style={{ color: '#991b1b', fontSize: 12, marginBottom: 6 }}>Reason: {sellerApp.rejectionReason || 'Details do not meet platform guidelines.'}</Text>
-                        <TouchableOpacity 
-                          style={{ backgroundColor: '#dc2626', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 4, alignSelf: 'flex-start' }}
-                          onPress={() => setShowSellerForm(true)}
-                        >
-                          <Text style={{ color: '#fff', fontSize: 11, fontWeight: 'bold' }}>✏️ Re-apply / Edit Details</Text>
-                        </TouchableOpacity>
-                      </View>
-                    ) : (
+  <View
+    style={{
+      backgroundColor: '#fef2f2',
+      borderLeftWidth: 4,
+      borderColor: '#dc2626',
+      padding: 12,
+      borderRadius: 4,
+      marginBottom: 8,
+    }}
+  >
+    <Text
+      style={{
+        color: '#b91c1c',
+        fontWeight: 'bold',
+        fontSize: 13,
+        marginBottom: 2,
+      }}
+    >
+      Seller Application: REJECTED
+    </Text>
+
+    <Text
+      style={{
+        color: '#991b1b',
+        fontSize: 12,
+        marginBottom: 6,
+      }}
+    >
+      Reason: {sellerApp.rejectionReason || 'Details do not meet platform guidelines.'}
+    </Text>
+
+    <TouchableOpacity
+      style={{
+        backgroundColor: '#dc2626',
+        paddingVertical: 6,
+        paddingHorizontal: 12,
+        borderRadius: 4,
+        alignSelf: 'flex-start',
+      }}
+      onPress={() => setShowSellerForm(true)}
+    >
+      <Text
+        style={{
+          color: '#fff',
+          fontSize: 11,
+          fontWeight: 'bold',
+        }}
+      >
+        Re-apply / Edit Details
+      </Text>
+    </TouchableOpacity>
+  </View>
+) : (
                       <View style={{ backgroundColor: '#f0fdf4', borderLeftWidth: 4, borderColor: '#16a34a', padding: 12, borderRadius: 4, marginBottom: 8 }}>
                         <Text style={{ color: '#15803d', fontWeight: 'bold', fontSize: 13, marginBottom: 2 }}>✅ Seller Application: APPROVED</Text>
                         <Text style={{ color: '#166534', fontSize: 12 }}>Welcome! Please log in to the Seller Portal to manage your business.</Text>
@@ -5846,4 +6198,328 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: 'bold',
   },
+  paymentSuccessScreen: {
+    flex: 1,
+    backgroundColor: '#F4FBF5',
+  },
+
+  paymentSuccessContent: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 40,
+  },
+
+  successResponsiveContainer: {
+    maxWidth: 540,
+    width: '100%',
+    alignSelf: 'center',
+  },
+
+  successHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 20,
+  },
+
+  successBrandArea: {
+    flex: 1,
+    marginRight: 12,
+  },
+
+  successBrand: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: '#1b4332',
+  },
+
+  successBrandTagline: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+    fontWeight: '500',
+  },
+
+  successThankYou: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+    color: '#15803D',
+    textAlign: 'right',
+  },
+
+  successIconArea: {
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+
+  successIconWrapper: {
+    position: 'relative',
+    width: 120,
+    height: 120,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+
+  successIconGlowRing: {
+    position: 'absolute',
+    width: 114,
+    height: 114,
+    borderRadius: 57,
+    backgroundColor: '#DCFCE7',
+  },
+
+  confettiSparkle1: {
+    position: 'absolute',
+    top: 4,
+    left: 8,
+    fontSize: 18,
+  },
+
+  confettiSparkle2: {
+    position: 'absolute',
+    top: 10,
+    right: 6,
+    fontSize: 16,
+  },
+
+  confettiSparkle3: {
+    position: 'absolute',
+    bottom: 8,
+    left: 4,
+    fontSize: 16,
+  },
+
+  successIconCircle: {
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    backgroundColor: '#16A34A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#15803D',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+
+  paymentSuccessTitle: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#064E3B',
+    textAlign: 'center',
+  },
+
+  paymentSuccessSubtitle: {
+    fontSize: 15,
+    color: '#475569',
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 21,
+  },
+
+  paymentSuccessShipping: {
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+    marginTop: 3,
+  },
+
+  orderSuccessCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 18,
+    marginTop: 20,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+
+  orderSuccessHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  orderSuccessIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#E8F8EA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+
+  orderSuccessTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#064E3B',
+  },
+
+  orderSuccessNumber: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+
+  successDivider: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 14,
+  },
+
+  successDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+
+  successDetailLabel: {
+    fontSize: 14,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+
+  successDetailValue: {
+    fontSize: 14,
+    color: '#1E293B',
+    fontWeight: '600',
+    textAlign: 'right',
+  },
+
+  successAmount: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+
+  orderPlacedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#E8F8EA',
+    borderRadius: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+
+  orderPlacedDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#16A34A',
+    marginRight: 6,
+  },
+
+  orderPlacedText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+
+  viewOrderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 4,
+    paddingBottom: 2,
+  },
+
+  viewOrderText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+
+  continueShoppingButton: {
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: '#15803D',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    marginBottom: 12,
+    shadowColor: '#15803D',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.16,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+
+  successButtonIcon: {
+    marginRight: 8,
+  },
+
+  continueShoppingText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+
+  viewOrdersButton: {
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#15803D',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    marginBottom: 16,
+  },
+
+  viewOrdersText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+
+  greenThankYouCard: {
+    backgroundColor: '#E8F8EA',
+    borderRadius: 16,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#C6F6D5',
+    marginBottom: 16,
+  },
+
+  greenThankYouIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+
+  greenThankYouTextArea: {
+    flex: 1,
+  },
+
+  greenThankYouTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#064E3B',
+    marginBottom: 2,
+  },
+
+  greenThankYouSubtitle: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#334155',
+  },
+
+
 });
