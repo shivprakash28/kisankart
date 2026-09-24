@@ -16,7 +16,10 @@ import {
   Trash2,
   RefreshCw,
   Plus,
-  Settings
+  Settings,
+  MoreVertical,
+  Boxes,
+  X
 } from 'lucide-react';
 import { SalesAnalyticsDashboard } from './components/SalesAnalyticsDashboard';
 
@@ -41,6 +44,9 @@ interface Product {
   subcategory?: { name: string; category?: { name: string } };
   images?: { id?: number; imageUrl: string; isPrimary?: boolean }[];
   inventory?: { stock: number };
+  stockSold?: number;
+  stockRemaining?: number;
+  initialStock?: number;
 }
 
 interface InventoryItem {
@@ -87,17 +93,50 @@ function App() {
   const [modalError, setModalError] = useState<string | null>(null);
   const [showSellerSettingsDropdown, setShowSellerSettingsDropdown] = useState(false);
 
-  // Click outside listener for settings dropdown in sidebar
+  // Products Table Three-dot Action Menu and Stock Details Modal state
+  const [activeProductMenuId, setActiveProductMenuId] = useState<number | null>(null);
+  const [stockDetailsProduct, setStockDetailsProduct] = useState<Product | null>(null);
+  const [loadingStockDetails, setLoadingStockDetails] = useState(false);
+
+  // Click outside listener for settings dropdown in sidebar and product three-dot menu
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (!target.closest('.sidebar-item')) {
         setShowSellerSettingsDropdown(false);
       }
+      if (!target.closest('.product-menu-container')) {
+        setActiveProductMenuId(null);
+      }
     };
     window.addEventListener('click', handleOutsideClick);
     return () => window.removeEventListener('click', handleOutsideClick);
   }, []);
+
+  const handleOpenStockDetails = async (product: Product) => {
+    setActiveProductMenuId(null);
+    setStockDetailsProduct(product);
+    setLoadingStockDetails(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/seller/products/${product.id}/stock`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const json = await res.json();
+      if (res.ok && json.status === 'success') {
+        setStockDetailsProduct(prev => prev ? {
+          ...prev,
+          stockSold: json.data.stockSold,
+          stockRemaining: json.data.stockRemaining,
+          initialStock: json.data.initialStock,
+          unit: json.data.unit || prev.unit,
+        } : null);
+      }
+    } catch (err) {
+      console.error('Failed to load fresh stock details:', err);
+    } finally {
+      setLoadingStockDetails(false);
+    }
+  };
   const [uploadedImages, setUploadedImages] = useState<{ id?: number; data?: string; imageUrl?: string; isPrimary: boolean }[]>([]);
   const [prodName, setProdName] = useState('');
   const [prodDesc, setProdDesc] = useState('');
@@ -1151,16 +1190,33 @@ function App() {
                 >
                   ⚠️ Deactivate Shop
                 </button>
+                <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', margin: '4px 0', padding: '6px 12px 2px 12px', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Account
+                </div>
+                <button 
+                  style={{
+                    padding: '8px 12px',
+                    background: 'none',
+                    border: 'none',
+                    color: '#f87171',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem'
+                  }}
+                  onClick={() => {
+                    setShowSellerSettingsDropdown(false);
+                    handleLogout();
+                  }}
+                >
+                  <LogOut size={14} /> Logout
+                </button>
               </div>
             )}
           </li>
         </ul>
-
-        <div style={{ marginTop: 'auto', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
-          <button className="btn btn-secondary" style={{ width: '100%', justifyContent: 'center' }} onClick={handleLogout}>
-            <LogOut size={16} /> Logout
-          </button>
-        </div>
       </aside>
 
       {/* Main Panel */}
@@ -1358,14 +1414,105 @@ function App() {
                               {p.status}
                             </span>
                           </td>
-                          <td>
-                            <div style={{ display: 'flex', gap: '0.5rem' }}>
-                              <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px' }} onClick={() => handleEditClick(p)}>
-                                <Edit size={14} />
+                          <td style={{ position: 'relative' }}>
+                            <div className="product-menu-container" style={{ position: 'relative', display: 'inline-block' }}>
+                              <button 
+                                className="btn btn-secondary" 
+                                style={{ padding: '0.4rem 0.6rem', fontSize: '0.9rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveProductMenuId(activeProductMenuId === p.id ? null : p.id);
+                                }}
+                                title="Actions"
+                              >
+                                <MoreVertical size={16} />
                               </button>
-                              <button className="btn btn-secondary" style={{ padding: '0.4rem', borderRadius: '4px', color: 'var(--text-danger)' }} onClick={() => handleDeleteProduct(p.id)}>
-                                <Trash2 size={14} />
-                              </button>
+
+                              {activeProductMenuId === p.id && (
+                                <div 
+                                  className="action-dropdown"
+                                  style={{
+                                    position: 'absolute',
+                                    right: 0,
+                                    top: '100%',
+                                    marginTop: '4px',
+                                    backgroundColor: '#1f2937',
+                                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                                    borderRadius: '6px',
+                                    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.55)',
+                                    zIndex: 50,
+                                    minWidth: '160px',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    padding: '4px 0',
+                                  }}
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <button 
+                                    style={{
+                                      padding: '8px 14px',
+                                      background: 'none',
+                                      border: 'none',
+                                      color: '#f3f4f6',
+                                      textAlign: 'left',
+                                      cursor: 'pointer',
+                                      fontSize: '0.85rem',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '0.5rem'
+                                    }}
+                                    onClick={() => {
+                                      setActiveProductMenuId(null);
+                                      handleEditClick(p);
+                                    }}
+                                  >
+                                    <Edit size={14} style={{ color: 'var(--primary-accent)' }} /> Edit
+                                  </button>
+
+                                  <button 
+                                    style={{
+                                      padding: '8px 14px',
+                                      background: 'none',
+                                      border: 'none',
+                                      color: '#f3f4f6',
+                                      textAlign: 'left',
+                                      cursor: 'pointer',
+                                      fontSize: '0.85rem',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '0.5rem'
+                                    }}
+                                    onClick={() => {
+                                      setActiveProductMenuId(null);
+                                      handleOpenStockDetails(p);
+                                    }}
+                                  >
+                                    <Boxes size={14} style={{ color: 'var(--text-warning)' }} /> Stock Details
+                                  </button>
+
+                                  <button 
+                                    style={{
+                                      padding: '8px 14px',
+                                      background: 'none',
+                                      border: 'none',
+                                      color: '#f87171',
+                                      textAlign: 'left',
+                                      cursor: 'pointer',
+                                      fontSize: '0.85rem',
+                                      borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '0.5rem'
+                                    }}
+                                    onClick={() => {
+                                      setActiveProductMenuId(null);
+                                      handleDeleteProduct(p.id);
+                                    }}
+                                  >
+                                    <Trash2 size={14} /> Delete
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1726,6 +1873,154 @@ function App() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Stock Details Modal */}
+      {stockDetailsProduct && (
+        <div 
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.75)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '1rem',
+            backdropFilter: 'blur(4px)'
+          }}
+          onClick={() => setStockDetailsProduct(null)}
+        >
+          <div 
+            style={{
+              backgroundColor: '#111827',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              borderRadius: '12px',
+              width: '100%',
+              maxWidth: '520px',
+              padding: '1.75rem',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+              color: '#f3f4f6'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <div style={{ padding: '0.4rem', borderRadius: '8px', background: 'rgba(52, 211, 153, 0.15)', color: '#34d399' }}>
+                  <Boxes size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 600 }}>Stock Details</h3>
+                  <p style={{ margin: 0, fontSize: '0.8rem', color: '#9ca3af' }}>Inventory & Sales Breakdown</p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setStockDetailsProduct(null)}
+                style={{ background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', padding: '0.3rem', borderRadius: '4px' }}
+                title="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {loadingStockDetails ? (
+              <div style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>
+                <Loader className="animate-spin" size={28} style={{ margin: '0 auto', color: 'var(--primary-accent)' }} />
+                <p style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: '#9ca3af' }}>Loading stock details...</p>
+              </div>
+            ) : (() => {
+              const unit = stockDetailsProduct.unit || 'Unit';
+              const sold = stockDetailsProduct.stockSold ?? 0;
+              const remaining = stockDetailsProduct.stockRemaining ?? stockDetailsProduct.inventory?.stock ?? 0;
+              const total = stockDetailsProduct.initialStock ?? (sold + remaining);
+              const soldPct = total > 0 ? Math.round((sold / total) * 100) : 0;
+
+              return (
+                <div>
+                  {/* Product Title Banner */}
+                  <div style={{ 
+                    backgroundColor: 'rgba(255, 255, 255, 0.03)', 
+                    borderRadius: '8px', 
+                    padding: '0.85rem 1rem', 
+                    marginBottom: '1.25rem',
+                    border: '1px solid rgba(255, 255, 255, 0.06)' 
+                  }}>
+                    <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#9ca3af', marginBottom: '0.2rem' }}>
+                      Product Name
+                    </div>
+                    <div style={{ fontSize: '1.05rem', fontWeight: 600, color: '#f9fafb' }}>
+                      {stockDetailsProduct.name}
+                    </div>
+                    {stockDetailsProduct.brand && (
+                      <div style={{ fontSize: '0.8rem', color: '#10b981', marginTop: '0.2rem' }}>
+                        Brand: {stockDetailsProduct.brand}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Stock Metrics Grid */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                    <div style={{ backgroundColor: 'rgba(52, 211, 153, 0.1)', border: '1px solid rgba(52, 211, 153, 0.25)', borderRadius: '8px', padding: '0.75rem', textAlign: 'center' }}>
+                      <div style={{ fontSize: '0.75rem', color: '#6ee7b7', fontWeight: 500, marginBottom: '0.25rem' }}>Stock Sold</div>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#34d399' }}>{sold}</div>
+                      <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{unit}</div>
+                    </div>
+
+                    <div style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', border: '1px solid rgba(59, 130, 246, 0.25)', borderRadius: '8px', padding: '0.75rem', textAlign: 'center' }}>
+                      <div style={{ fontSize: '0.75rem', color: '#93c5fd', fontWeight: 500, marginBottom: '0.25rem' }}>Stock Remaining</div>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#60a5fa' }}>{remaining}</div>
+                      <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{unit}</div>
+                    </div>
+
+                    <div style={{ backgroundColor: 'rgba(168, 85, 247, 0.1)', border: '1px solid rgba(168, 85, 247, 0.25)', borderRadius: '8px', padding: '0.75rem', textAlign: 'center' }}>
+                      <div style={{ fontSize: '0.75rem', color: '#d8b4fe', fontWeight: 500, marginBottom: '0.25rem' }}>Total Stock</div>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#c084fc' }}>{total}</div>
+                      <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{unit}</div>
+                    </div>
+                  </div>
+
+                  {/* Utilization Progress Bar */}
+                  <div style={{ marginBottom: '1.5rem', backgroundColor: 'rgba(255, 255, 255, 0.03)', borderRadius: '8px', padding: '0.75rem 1rem', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#9ca3af', marginBottom: '0.5rem' }}>
+                      <span>Sales Progress</span>
+                      <span>{soldPct}% Sold</span>
+                    </div>
+                    <div style={{ width: '100%', height: '8px', backgroundColor: 'rgba(255, 255, 255, 0.1)', borderRadius: '4px', overflow: 'hidden' }}>
+                      <div 
+                        style={{ 
+                          width: `${Math.min(100, soldPct)}%`, 
+                          height: '100%', 
+                          backgroundColor: '#10b981', 
+                          borderRadius: '4px',
+                          transition: 'width 0.3s ease'
+                        }} 
+                      />
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#6b7280', marginTop: '0.4rem', textAlign: 'right' }}>
+                      Total Stock = Stock Remaining + Stock Sold
+                    </div>
+                  </div>
+
+                  {/* Actions */}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '1rem' }}>
+                    <button 
+                      type="button" 
+                      className="btn btn-secondary" 
+                      onClick={() => setStockDetailsProduct(null)}
+                      style={{ minWidth: '90px' }}
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

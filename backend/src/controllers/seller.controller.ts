@@ -538,13 +538,100 @@ export const getSellerProducts = async (req: Request, res: Response): Promise<vo
       orderBy: { createdAt: 'desc' },
     });
 
+    // Compute stockSold for each product owned by this seller from non-cancelled orders
+    const soldAggregates = await prisma.$queryRaw<Array<{ productId: number; stockSold: number }>>`
+      SELECT oi."productId", COALESCE(SUM(oi.quantity), 0)::int as "stockSold"
+      FROM "OrderItem" oi
+      JOIN "Order" o ON oi."orderId" = o.id
+      JOIN "Product" p ON oi."productId" = p.id
+      WHERE p."sellerId" = ${seller.id}
+        AND o.status != 'CANCELLED'
+      GROUP BY oi."productId";
+    `;
+    const soldMap = new Map<number, number>();
+    soldAggregates.forEach((s) => soldMap.set(s.productId, s.stockSold));
+
+    const productsWithSold = products.map((p) => {
+      const sold = soldMap.get(p.id) || 0;
+      const remaining = p.inventory?.stock ?? 0;
+      return {
+        ...p,
+        stockSold: sold,
+        stockRemaining: remaining,
+        initialStock: remaining + sold,
+      };
+    });
+
     res.status(200).json({
       status: 'success',
-      data: { products },
+      data: { products: productsWithSold },
     });
   } catch (err: any) {
     console.error('Get Seller Products Error:', err);
     res.status(500).json({ status: 'error', message: 'Failed to fetch seller products' });
+  }
+};
+
+export const getSellerProductStock = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ status: 'error', message: 'Unauthorized: No active session' });
+      return;
+    }
+
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ status: 'error', message: 'Invalid product ID' });
+      return;
+    }
+
+    const seller = await prisma.sellerProfile.findUnique({
+      where: { userId: req.user.id },
+    });
+
+    if (!seller) {
+      res.status(403).json({ status: 'error', message: 'Forbidden: User is not a registered seller' });
+      return;
+    }
+
+    const product = await prisma.product.findFirst({
+      where: { id, sellerId: seller.id, status: ProductStatus.ACTIVE },
+      include: { inventory: true },
+    });
+
+    if (!product) {
+      res.status(404).json({ status: 'error', message: 'Product not found or access denied' });
+      return;
+    }
+
+    // Calculate Stock Sold: total quantity in non-cancelled orders for this product
+    const soldResult = await prisma.$queryRaw<Array<{ stockSold: number }>>`
+      SELECT COALESCE(SUM(oi.quantity), 0)::int as "stockSold"
+      FROM "OrderItem" oi
+      JOIN "Order" o ON oi."orderId" = o.id
+      WHERE oi."productId" = ${id}
+        AND o.status != 'CANCELLED';
+    `;
+
+    const stockSold = soldResult[0]?.stockSold ?? 0;
+    const stockRemaining = product.inventory?.stock ?? 0;
+    const initialStock = stockRemaining + stockSold;
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        productId: product.id,
+        productName: product.name,
+        brand: product.brand,
+        unit: product.unit,
+        stockSold,
+        stockRemaining,
+        initialStock,
+      },
+    });
+  } catch (err: any) {
+    console.error('Get Seller Product Stock Error:', err);
+    res.status(500).json({ status: 'error', message: 'Failed to fetch product stock details' });
   }
 };
 

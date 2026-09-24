@@ -14,7 +14,8 @@ import {
   ShoppingBag,
   Eye,
   FileText,
-  AlertTriangle
+  AlertTriangle,
+  Settings
 } from 'lucide-react';
 
 interface Category {
@@ -168,6 +169,22 @@ function App() {
     }
     return () => clearInterval(timer);
   }, [forgotCooldown]);
+
+  const [showAdminSettingsDropdown, setShowAdminSettingsDropdown] = useState(false);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest('.admin-settings-container')) {
+        setShowAdminSettingsDropdown(false);
+      }
+      if (!target.closest('.seller-menu-container')) {
+        setActiveSellerMenuId(null);
+      }
+    };
+    window.addEventListener('click', handleOutsideClick);
+    return () => window.removeEventListener('click', handleOutsideClick);
+  }, []);
 
   const [loadingPlatform, setLoadingPlatform] = useState(false);
   const [platformError, setPlatformError] = useState<string | null>(null);
@@ -1126,13 +1143,67 @@ function App() {
               <ShoppingBag size={20} /> Inventory
             </a>
           </li>
-        </ul>
+          <li className="sidebar-item admin-settings-container" style={{ position: 'relative' }}>
+            <a 
+              href="#settings" 
+              onClick={(e) => { e.preventDefault(); setShowAdminSettingsDropdown(!showAdminSettingsDropdown); }} 
+              style={{ justifyContent: 'space-between' }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}><Settings size={20} /> Settings</span>
+              <span style={{ fontWeight: 'bold' }}>⋮</span>
+            </a>
+            
+            {showAdminSettingsDropdown && (
+              <div 
+                className="action-dropdown"
+                style={{
+                  position: 'absolute',
+                  left: '10px',
+                  bottom: '100%',
+                  backgroundColor: '#1f2937',
+                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                  borderRadius: '4px',
+                  boxShadow: '0 -4px 12px rgba(0,0,0,0.5)',
+                  zIndex: 100,
+                  minWidth: '200px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  padding: '4px 0'
+                }}
+              >
+                <div style={{ padding: '8px 12px', fontSize: '0.78rem', color: '#9ca3af', borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                  <div style={{ fontWeight: 600, color: '#f3f4f6' }}>Admin Control</div>
+                  <div style={{ fontSize: '0.72rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{userProfile?.email}</div>
+                </div>
 
-        <div style={{ marginTop: 'auto', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
-          <button className="btn btn-secondary" style={{ width: '100%', justifyContent: 'center' }} onClick={handleLogout}>
-            <LogOut size={16} /> Logout
-          </button>
-        </div>
+                <div style={{ margin: '4px 0', padding: '6px 12px 2px 12px', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Account
+                </div>
+
+                <button 
+                  style={{
+                    padding: '8px 12px',
+                    background: 'none',
+                    border: 'none',
+                    color: '#f87171',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem'
+                  }}
+                  onClick={() => {
+                    setShowAdminSettingsDropdown(false);
+                    handleLogout();
+                  }}
+                >
+                  <LogOut size={14} /> Logout
+                </button>
+              </div>
+            )}
+          </li>
+        </ul>
       </aside>
 
       {/* Main Content Workspace */}

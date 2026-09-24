@@ -9,6 +9,7 @@ import {
   deleteSellerProduct,
   getSellerDashboard,
   getSellerAnalytics,
+  getSellerProductStock,
 } from '../controllers/seller.controller';
 import { authenticate } from '../middleware/auth.middleware';
 
@@ -25,6 +26,7 @@ router.get('/seller/application', authenticate, getSellerApplication);
 // Seller product management
 router.get('/seller/products', authenticate, getSellerProducts);
 router.post('/seller/products', authenticate, createSellerProduct);
+router.get('/seller/products/:id/stock', authenticate, getSellerProductStock);
 router.get('/seller/products/:id', authenticate, getSellerProductById);
 router.put('/seller/products/:id', authenticate, updateSellerProduct);
 router.delete('/seller/products/:id', authenticate, deleteSellerProduct);
