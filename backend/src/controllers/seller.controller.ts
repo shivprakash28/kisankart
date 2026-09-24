@@ -29,8 +29,227 @@ const saveBase64Image = (base64String: string): string => {
 };
 
 // ==========================================
-// Seller Dashboard Analytics
+// Seller Dashboard Analytics & Reporting
 // ==========================================
+
+export interface SalesAnalyticsResult {
+  dateRange: {
+    from: string;
+    to: string;
+    period: string;
+  };
+  summary: {
+    totalRevenue: number;
+    totalOrders: number;
+    averageOrderValue: number;
+    processingOrders: number;
+    totalProductsSold: number;
+    totalUnitsSold: number;
+  };
+  productSales: Array<{
+    productId: number;
+    productName: string;
+    brand: string | null;
+    unitsSold: number;
+    orderCount: number;
+    revenue: number;
+    avgPrice: number;
+  }>;
+  dailyTrend: Array<{
+    date: string;
+    revenue: number;
+    orderCount: number;
+    unitsSold: number;
+  }>;
+}
+
+export const computeSellerSalesAnalytics = async (
+  sellerId: number,
+  fromQuery?: string,
+  toQuery?: string,
+  periodQuery?: string
+): Promise<SalesAnalyticsResult> => {
+  const now = new Date();
+  let startDate: Date;
+  let endDate: Date;
+  const period = (periodQuery || (fromQuery && toQuery ? 'custom' : 'last7days')).toLowerCase();
+
+  if (period === 'last7days') {
+    startDate = new Date(now);
+    startDate.setDate(now.getDate() - 6);
+    startDate.setHours(0, 0, 0, 0);
+    endDate = new Date(now);
+    endDate.setHours(23, 59, 59, 999);
+  } else if (period === 'last30days') {
+    startDate = new Date(now);
+    startDate.setDate(now.getDate() - 29);
+    startDate.setHours(0, 0, 0, 0);
+    endDate = new Date(now);
+    endDate.setHours(23, 59, 59, 999);
+  } else if (period === 'last3months') {
+    startDate = new Date(now);
+    startDate.setMonth(now.getMonth() - 3);
+    startDate.setHours(0, 0, 0, 0);
+    endDate = new Date(now);
+    endDate.setHours(23, 59, 59, 999);
+  } else if (period === 'last6months') {
+    startDate = new Date(now);
+    startDate.setMonth(now.getMonth() - 6);
+    startDate.setHours(0, 0, 0, 0);
+    endDate = new Date(now);
+    endDate.setHours(23, 59, 59, 999);
+  } else if (period === 'last1year') {
+    startDate = new Date(now);
+    startDate.setFullYear(now.getFullYear() - 1);
+    startDate.setHours(0, 0, 0, 0);
+    endDate = new Date(now);
+    endDate.setHours(23, 59, 59, 999);
+  } else if (fromQuery && toQuery) {
+    const fromStr = fromQuery.includes('T') ? fromQuery : `${fromQuery}T00:00:00.000Z`;
+    const toStr = toQuery.includes('T') ? toQuery : `${toQuery}T23:59:59.999Z`;
+    startDate = new Date(fromStr);
+    endDate = new Date(toStr);
+  } else if (fromQuery) {
+    const fromStr = fromQuery.includes('T') ? fromQuery : `${fromQuery}T00:00:00.000Z`;
+    startDate = new Date(fromStr);
+    endDate = new Date(now);
+    endDate.setHours(23, 59, 59, 999);
+  } else {
+    startDate = new Date(now);
+    startDate.setDate(now.getDate() - 6);
+    startDate.setHours(0, 0, 0, 0);
+    endDate = new Date(now);
+    endDate.setHours(23, 59, 59, 999);
+  }
+
+  if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+    throw new Error('Invalid date range provided. Please provide valid dates.');
+  }
+
+  if (startDate > endDate) {
+    throw new Error('From Date cannot be after To Date.');
+  }
+
+  // Max 5 years limit
+  const fiveYearsMs = 5 * 365.25 * 24 * 60 * 60 * 1000;
+  if (endDate.getTime() - startDate.getTime() > fiveYearsMs) {
+    throw new Error('Date range cannot exceed 5 years.');
+  }
+
+  const productSales = await prisma.$queryRaw<Array<{
+    productId: number;
+    productName: string;
+    brand: string | null;
+    unitsSold: number;
+    orderCount: number;
+    revenue: number;
+    avgPrice: number;
+  }>>`
+    SELECT 
+      p.id as "productId",
+      p.name as "productName",
+      p.brand as "brand",
+      COALESCE(SUM(oi.quantity), 0)::int as "unitsSold",
+      COUNT(DISTINCT oi."orderId")::int as "orderCount",
+      COALESCE(SUM(oi.quantity * oi."priceAtPurchase"), 0)::float as "revenue",
+      CASE 
+        WHEN SUM(oi.quantity) > 0 THEN (SUM(oi.quantity * oi."priceAtPurchase") / SUM(oi.quantity))::float
+        ELSE 0::float 
+      END as "avgPrice"
+    FROM "OrderItem" oi
+    JOIN "Product" p ON oi."productId" = p.id
+    JOIN "Order" o ON oi."orderId" = o.id
+    WHERE p."sellerId" = ${sellerId}
+      AND o."createdAt" >= ${startDate}
+      AND o."createdAt" <= ${endDate}
+      AND o.status != 'CANCELLED'
+    GROUP BY p.id, p.name, p.brand
+    ORDER BY "unitsSold" DESC;
+  `;
+
+  const summaryRes = await prisma.$queryRaw<Array<{
+    totalRevenue: number;
+    totalOrders: number;
+    totalUnitsSold: number;
+    totalProductsSold: number;
+  }>>`
+    SELECT 
+      COALESCE(SUM(oi.quantity * oi."priceAtPurchase"), 0)::float as "totalRevenue",
+      COUNT(DISTINCT o.id)::int as "totalOrders",
+      COALESCE(SUM(oi.quantity), 0)::int as "totalUnitsSold",
+      COUNT(DISTINCT p.id)::int as "totalProductsSold"
+    FROM "OrderItem" oi
+    JOIN "Product" p ON oi."productId" = p.id
+    JOIN "Order" o ON oi."orderId" = o.id
+    WHERE p."sellerId" = ${sellerId}
+      AND o."createdAt" >= ${startDate}
+      AND o."createdAt" <= ${endDate}
+      AND o.status != 'CANCELLED';
+  `;
+
+  const procRes = await prisma.$queryRaw<Array<{ processingOrders: number }>>`
+    SELECT COUNT(DISTINCT o.id)::int as "processingOrders"
+    FROM "OrderItem" oi
+    JOIN "Product" p ON oi."productId" = p.id
+    JOIN "Order" o ON oi."orderId" = o.id
+    WHERE p."sellerId" = ${sellerId}
+      AND o."createdAt" >= ${startDate}
+      AND o."createdAt" <= ${endDate}
+      AND o.status = 'PROCESSING';
+  `;
+
+  const dailyTrend = await prisma.$queryRaw<Array<{
+    date: string;
+    revenue: number;
+    orderCount: number;
+    unitsSold: number;
+  }>>`
+    SELECT 
+      TO_CHAR(o."createdAt", 'YYYY-MM-DD') as "date",
+      COALESCE(SUM(oi.quantity * oi."priceAtPurchase"), 0)::float as "revenue",
+      COUNT(DISTINCT o.id)::int as "orderCount",
+      COALESCE(SUM(oi.quantity), 0)::int as "unitsSold"
+    FROM "OrderItem" oi
+    JOIN "Product" p ON oi."productId" = p.id
+    JOIN "Order" o ON oi."orderId" = o.id
+    WHERE p."sellerId" = ${sellerId}
+      AND o."createdAt" >= ${startDate}
+      AND o."createdAt" <= ${endDate}
+      AND o.status != 'CANCELLED'
+    GROUP BY TO_CHAR(o."createdAt", 'YYYY-MM-DD')
+    ORDER BY "date" ASC;
+  `;
+
+  const summary = summaryRes[0] || { totalRevenue: 0, totalOrders: 0, totalUnitsSold: 0, totalProductsSold: 0 };
+  const processingOrders = procRes[0]?.processingOrders || 0;
+  const avgOrderValue = summary.totalOrders > 0 ? Number((summary.totalRevenue / summary.totalOrders).toFixed(2)) : 0;
+
+  return {
+    dateRange: {
+      from: startDate.toISOString(),
+      to: endDate.toISOString(),
+      period: periodQuery || (fromQuery && toQuery ? 'custom' : 'last7days'),
+    },
+    summary: {
+      totalRevenue: Number(summary.totalRevenue.toFixed(2)),
+      totalOrders: summary.totalOrders,
+      averageOrderValue: avgOrderValue,
+      processingOrders,
+      totalProductsSold: summary.totalProductsSold,
+      totalUnitsSold: summary.totalUnitsSold,
+    },
+    productSales: productSales.map((ps) => ({
+      ...ps,
+      revenue: Number(ps.revenue.toFixed(2)),
+      avgPrice: Number(ps.avgPrice.toFixed(2)),
+    })),
+    dailyTrend: dailyTrend.map((dt) => ({
+      ...dt,
+      revenue: Number(dt.revenue.toFixed(2)),
+    })),
+  };
+};
+
 export const getSellerDashboard = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user) {
@@ -102,6 +321,12 @@ export const getSellerDashboard = async (req: Request, res: Response): Promise<v
       },
     });
 
+    // 6. Analytics computation for date range if provided or default
+    const from = req.query.from as string | undefined;
+    const to = req.query.to as string | undefined;
+    const period = req.query.period as string | undefined;
+    const analytics = await computeSellerSalesAnalytics(sId, from, to, period);
+
     res.status(200).json({
       status: 'success',
       data: {
@@ -113,11 +338,47 @@ export const getSellerDashboard = async (req: Request, res: Response): Promise<v
           totalOrders,
           pendingOrders,
         },
+        analytics,
       },
     });
   } catch (error: any) {
     console.error('Get Seller Dashboard Stats Error:', error);
-    res.status(500).json({ status: 'error', message: 'Failed to retrieve seller analytics' });
+    res.status(500).json({ status: 'error', message: error.message || 'Failed to retrieve seller analytics' });
+  }
+};
+
+export const getSellerAnalytics = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ status: 'error', message: 'Unauthorized: No active session' });
+      return;
+    }
+
+    const seller = await prisma.sellerProfile.findUnique({
+      where: { userId: req.user.id },
+    });
+
+    if (!seller) {
+      res.status(403).json({ status: 'error', message: 'Forbidden: User is not a registered seller' });
+      return;
+    }
+
+    const from = req.query.from as string | undefined;
+    const to = req.query.to as string | undefined;
+    const period = req.query.period as string | undefined;
+
+    const analytics = await computeSellerSalesAnalytics(seller.id, from, to, period);
+
+    res.status(200).json({
+      status: 'success',
+      data: analytics,
+    });
+  } catch (error: any) {
+    console.error('Get Seller Analytics Error:', error);
+    res.status(error.message?.includes('Invalid') || error.message?.includes('cannot') ? 400 : 500).json({
+      status: 'error',
+      message: error.message || 'Failed to retrieve sales analytics',
+    });
   }
 };
 

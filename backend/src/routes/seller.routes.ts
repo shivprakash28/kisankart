@@ -7,10 +7,16 @@ import {
   createSellerProduct,
   updateSellerProduct,
   deleteSellerProduct,
+  getSellerDashboard,
+  getSellerAnalytics,
 } from '../controllers/seller.controller';
 import { authenticate } from '../middleware/auth.middleware';
 
 const router = Router();
+
+// Seller analytics and dashboard
+router.get('/seller/dashboard', authenticate, getSellerDashboard);
+router.get('/seller/analytics', authenticate, getSellerAnalytics);
 
 // Seller onboarding applications
 router.post('/seller/apply', authenticate, applySeller);

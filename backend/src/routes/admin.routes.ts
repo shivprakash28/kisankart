@@ -20,7 +20,7 @@ import {
   adminCreateSeller,
   removeSeller
 } from '../controllers/admin.controller';
-import { getSellerDashboard } from '../controllers/seller.controller';
+import { getSellerDashboard, getSellerAnalytics } from '../controllers/seller.controller';
 import { authenticate, authorize } from '../middleware/auth.middleware';
 import { Role } from '@prisma/client';
 
@@ -74,8 +74,9 @@ router.get('/admin/orders/:id', authenticate, authorize(Role.ADMIN), getAdminOrd
 router.get('/admin/inventory', authenticate, authorize(Role.ADMIN), getAdminInventory);
 
 // ==========================================
-// Seller Dashboard
+// Seller Dashboard & Analytics
 // ==========================================
 router.get('/seller/dashboard', authenticate, authorize(Role.SELLER), getSellerDashboard);
+router.get('/seller/analytics', authenticate, authorize(Role.SELLER), getSellerAnalytics);
 
 export default router;

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { 
   LayoutDashboard, 
+  BarChart2,
   Package, 
   ShoppingBag, 
   CheckCircle,
@@ -17,6 +18,7 @@ import {
   Plus,
   Settings
 } from 'lucide-react';
+import { SalesAnalyticsDashboard } from './components/SalesAnalyticsDashboard';
 
 interface Category {
   id: number;
@@ -1049,6 +1051,11 @@ function App() {
               <LayoutDashboard size={20} /> Dashboard
             </a>
           </li>
+          <li className={`sidebar-item ${activeTab === 'analytics' ? 'active' : ''}`}>
+            <a href="#analytics" onClick={() => setActiveTab('analytics')}>
+              <BarChart2 size={20} /> Analytics
+            </a>
+          </li>
           <li className={`sidebar-item ${activeTab === 'products' ? 'active' : ''}`}>
             <a href="#products" onClick={() => { setActiveTab('products'); resetProductForm(); }}>
               <Package size={20} /> Products
@@ -1180,17 +1187,29 @@ function App() {
           </div>
         )}
 
+        {/* Analytics Tab */}
+        {activeTab === 'analytics' && (
+          <div>
+            <SalesAnalyticsDashboard
+              token={token}
+              userProfile={userProfile}
+              apiBaseUrl={API_BASE_URL}
+              onAddProductClick={() => { setActiveTab('products'); resetProductForm(); setIsModalOpen(true); }}
+            />
+          </div>
+        )}
+
         {/* Dashboard Tab */}
         {activeTab === 'dashboard' && (
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-              <h2 style={{ fontSize: '1.25rem', margin: 0 }}>Business Analytics</h2>
+              <h2 style={{ fontSize: '1.25rem', margin: 0 }}>Business Analytics & Overview</h2>
               <button className="btn btn-primary" onClick={() => { setActiveTab('products'); resetProductForm(); setIsModalOpen(true); }}>
                 <Plus size={18} /> Add Product
               </button>
             </div>
             {/* Quick Stats Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.5rem', marginBottom: '2.5rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.5rem', marginBottom: '2rem' }}>
               <div className="glass-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
                   <span>My Products</span>
@@ -1231,8 +1250,16 @@ function App() {
               </div>
             </div>
 
+            {/* Complete Product Sales Analytics Dashboard */}
+            <SalesAnalyticsDashboard
+              token={token}
+              userProfile={userProfile}
+              apiBaseUrl={API_BASE_URL}
+              onAddProductClick={() => { setActiveTab('products'); resetProductForm(); setIsModalOpen(true); }}
+            />
+
             {/* Quick overview of inventory */}
-            <div className="glass-card">
+            <div className="glass-card" style={{ marginTop: '2rem' }}>
               <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem' }}>Catalog Inventory Overview</h2>
               {loadingCatalog ? (
                 <div style={{ textAlign: 'center', padding: '2rem' }}><Loader className="animate-spin" size={24} style={{ margin: '0 auto', color: 'var(--primary-accent)' }} /></div>

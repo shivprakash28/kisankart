@@ -211,5 +211,93 @@ describe('Admin Management & Platform Dashboard API Tests (Phase 5)', () => {
 
       expect(res.status).toBe(403);
     });
+
+    it('should allow SELLER to retrieve product sales analytics with default Last 7 Days', async () => {
+      const res = await request(app)
+        .get('/api/seller/analytics')
+        .set('Authorization', `Bearer ${sellerToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('success');
+      expect(res.body.data).toHaveProperty('dateRange');
+      expect(res.body.data).toHaveProperty('summary');
+      expect(res.body.data.summary).toHaveProperty('totalRevenue');
+      expect(res.body.data.summary).toHaveProperty('totalOrders');
+      expect(res.body.data.summary).toHaveProperty('averageOrderValue');
+      expect(res.body.data.summary).toHaveProperty('processingOrders');
+      expect(res.body.data.summary).toHaveProperty('totalUnitsSold');
+      expect(res.body.data.summary).toHaveProperty('totalProductsSold');
+      expect(Array.isArray(res.body.data.productSales)).toBe(true);
+      expect(Array.isArray(res.body.data.dailyTrend)).toBe(true);
+    });
+
+    it('should support preset periods: last30days, last3months, last6months, last1year', async () => {
+      const res30 = await request(app)
+        .get('/api/seller/analytics?period=last30days')
+        .set('Authorization', `Bearer ${sellerToken}`);
+      expect(res30.status).toBe(200);
+      expect(res30.body.data.dateRange.period).toBe('last30days');
+
+      const res1yr = await request(app)
+        .get('/api/seller/analytics?period=last1year')
+        .set('Authorization', `Bearer ${sellerToken}`);
+      expect(res1yr.status).toBe(200);
+      expect(res1yr.body.data.dateRange.period).toBe('last1year');
+    });
+
+    it('should support custom date range with start and end dates', async () => {
+      const res = await request(app)
+        .get('/api/seller/analytics?from=2026-09-01&to=2026-09-24')
+        .set('Authorization', `Bearer ${sellerToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.dateRange.period).toBe('custom');
+      expect(Array.isArray(res.body.data.productSales)).toBe(true);
+      if (res.body.data.productSales.length > 0) {
+        const first = res.body.data.productSales[0];
+        expect(first).toHaveProperty('productId');
+        expect(first).toHaveProperty('productName');
+        expect(first).toHaveProperty('unitsSold');
+        expect(first).toHaveProperty('orderCount');
+        expect(first).toHaveProperty('revenue');
+        expect(first).toHaveProperty('avgPrice');
+      }
+    });
+
+    it('should reject invalid custom date range (From Date after To Date)', async () => {
+      const res = await request(app)
+        .get('/api/seller/analytics?from=2026-09-25&to=2026-09-01')
+        .set('Authorization', `Bearer ${sellerToken}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('From Date cannot be after To Date');
+    });
+
+    it('should enforce strict seller isolation on analytics endpoint', async () => {
+      // Seller 2
+      const s2Login = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'seller2@kisankart.com', password: 'KisanKart@123' });
+      const s2Token = s2Login.body.data.token;
+
+      const res2 = await request(app)
+        .get('/api/seller/analytics?period=last1year')
+        .set('Authorization', `Bearer ${s2Token}`);
+
+      expect(res2.status).toBe(200);
+      // Ensure Seller 2 only sees their products, none from Seller 1
+      res2.body.data.productSales.forEach((p: any) => {
+        expect(p.productName).not.toContain('Pusa Ruby');
+      });
+    });
+
+    it('should block unauthorized users from accessing seller analytics', async () => {
+      const res = await request(app)
+        .get('/api/seller/analytics')
+        .set('Authorization', `Bearer ${farmerToken}`);
+
+      expect(res.status).toBe(403);
+    });
   });
 });
+
