@@ -10,10 +10,17 @@ import {
   getSellerDashboard,
   getSellerAnalytics,
   getSellerProductStock,
+  getSellerStore,
+  updateSellerStore,
 } from '../controllers/seller.controller';
-import { authenticate } from '../middleware/auth.middleware';
+import { authenticate, authorize } from '../middleware/auth.middleware';
+import { Role } from '@prisma/client';
 
 const router = Router();
+
+// Seller Store profile
+router.get('/seller/store', authenticate, authorize(Role.SELLER), getSellerStore);
+router.put('/seller/store', authenticate, authorize(Role.SELLER), updateSellerStore);
 
 // Seller analytics and dashboard
 router.get('/seller/dashboard', authenticate, getSellerDashboard);

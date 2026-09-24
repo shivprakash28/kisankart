@@ -49,6 +49,28 @@ interface Product {
   initialStock?: number;
 }
 
+interface StoreData {
+  id: number;
+  userId: number;
+  businessName: string;
+  email: string;
+  phoneNumber: string;
+  businessType: string | null;
+  gstin: string | null;
+  pan: string | null;
+  address: string;
+  street: string | null;
+  city: string | null;
+  district: string | null;
+  state: string | null;
+  postalCode: string | null;
+  description: string | null;
+  verificationStatus: string;
+  rejectionReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface InventoryItem {
   id: number;
   productId: number;
@@ -148,6 +170,138 @@ function App() {
   const [prodSpecs, setProdSpecs] = useState('');
   const [selectedCatId, setSelectedCatId] = useState('');
   const [selectedSubId, setSelectedSubId] = useState('');
+
+  // Store Tab state
+  const [storeData, setStoreData] = useState<StoreData | null>(null);
+  const [loadingStore, setLoadingStore] = useState(false);
+  const [storeError, setStoreError] = useState<string | null>(null);
+  const [isEditStoreModalOpen, setIsEditStoreModalOpen] = useState(false);
+  const [editStoreForm, setEditStoreForm] = useState({
+    businessName: '',
+    phoneNumber: '',
+    businessType: 'Individual',
+    gstin: '',
+    address: '',
+    street: '',
+    city: '',
+    district: '',
+    state: '',
+    postalCode: '',
+    description: '',
+  });
+  const [editStoreError, setEditStoreError] = useState<string | null>(null);
+  const [savingStore, setSavingStore] = useState(false);
+  const [storeSuccessMessage, setStoreSuccessMessage] = useState<string | null>(null);
+
+  const fetchStore = async () => {
+    if (!token) return;
+    setLoadingStore(true);
+    setStoreError(null);
+    try {
+      const res = await fetch(`${API_BASE_URL}/seller/store`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const json = await res.json();
+      if (res.ok && json.status === 'success') {
+        setStoreData(json.data.store);
+      } else {
+        setStoreError(json.message || 'Failed to load store information');
+      }
+    } catch (err: any) {
+      console.error('Fetch store error:', err);
+      setStoreError('Network error while loading store profile');
+    } finally {
+      setLoadingStore(false);
+    }
+  };
+
+  useEffect(() => {
+    if (token && activeTab === 'store') {
+      fetchStore();
+    }
+  }, [token, activeTab]);
+
+  const handleOpenEditStore = () => {
+    if (!storeData) return;
+    setEditStoreForm({
+      businessName: storeData.businessName || '',
+      phoneNumber: storeData.phoneNumber || '',
+      businessType: storeData.businessType || 'Individual',
+      gstin: storeData.gstin || '',
+      address: storeData.address || '',
+      street: storeData.street || '',
+      city: storeData.city || '',
+      district: storeData.district || '',
+      state: storeData.state || '',
+      postalCode: storeData.postalCode || '',
+      description: storeData.description || '',
+    });
+    setEditStoreError(null);
+    setIsEditStoreModalOpen(true);
+  };
+
+  const handleSaveStore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEditStoreError(null);
+
+    if (!editStoreForm.businessName.trim()) {
+      setEditStoreError('Business Name cannot be empty.');
+      return;
+    }
+    if (!editStoreForm.phoneNumber.trim() || !/^\d{10}$/.test(editStoreForm.phoneNumber.trim())) {
+      setEditStoreError('Phone number must be exactly 10 digits.');
+      return;
+    }
+    if (!editStoreForm.address.trim()) {
+      setEditStoreError('Address cannot be empty.');
+      return;
+    }
+    if (editStoreForm.postalCode.trim() && !/^\d{6}$/.test(editStoreForm.postalCode.trim())) {
+      setEditStoreError('PIN Code must be exactly 6 digits.');
+      return;
+    }
+    if (editStoreForm.gstin.trim() && editStoreForm.gstin.trim().length !== 15) {
+      setEditStoreError('GSTIN must be exactly 15 characters if provided.');
+      return;
+    }
+
+    setSavingStore(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/seller/store`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(editStoreForm)
+      });
+      const json = await res.json();
+      if (res.ok && json.status === 'success') {
+        setStoreData(json.data.store);
+        setUserProfile((prev: any) => prev ? {
+          ...prev,
+          sellerProfile: {
+            ...prev.sellerProfile,
+            businessName: json.data.store.businessName,
+            phoneNumber: json.data.store.phoneNumber,
+            address: json.data.store.address,
+            city: json.data.store.city,
+            state: json.data.store.state,
+          }
+        } : prev);
+        setIsEditStoreModalOpen(false);
+        setStoreSuccessMessage('Store profile updated successfully!');
+        setTimeout(() => setStoreSuccessMessage(null), 4000);
+      } else {
+        setEditStoreError(json.message || 'Failed to update store');
+      }
+    } catch (err: any) {
+      console.error('Save store error:', err);
+      setEditStoreError('Network error while saving store');
+    } finally {
+      setSavingStore(false);
+    }
+  };
 
   // Inventory Quick Edit state
   const [updatingStockId, setUpdatingStockId] = useState<number | null>(null);
@@ -1110,6 +1264,11 @@ function App() {
               <ShoppingBag size={20} /> Inventory
             </a>
           </li>
+          <li className={`sidebar-item ${activeTab === 'store' ? 'active' : ''}`}>
+            <a href="#store" onClick={() => setActiveTab('store')}>
+              <Store size={20} /> Store
+            </a>
+          </li>
           <li className="sidebar-item" style={{ position: 'relative' }}>
             <a 
               href="#settings" 
@@ -1662,6 +1821,217 @@ function App() {
             </div>
           </div>
         )}
+
+        {/* Store Profile Tab */}
+        {activeTab === 'store' && (
+          <div>
+            {/* Header: Store Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.25rem' }}>
+                  <h2 style={{ fontSize: '1.5rem', fontWeight: 700, margin: 0 }}>My Store</h2>
+                  {(() => {
+                    const status = storeData?.verificationStatus || userProfile.sellerProfile?.verificationStatus;
+                    if (status === 'APPROVED') {
+                      return (
+                        <span className="badge badge-success" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}>
+                          <CheckCircle size={13} /> Approved Seller
+                        </span>
+                      );
+                    } else if (status === 'REJECTED') {
+                      return (
+                        <span className="badge badge-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}>
+                          ✕ Rejected
+                        </span>
+                      );
+                    }
+                    return (
+                      <span className="badge badge-warning" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}>
+                        ⏳ Pending Verification
+                      </span>
+                    );
+                  })()}
+                </div>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: 0 }}>
+                  {storeData?.businessName || userProfile.sellerProfile?.businessName || 'Business Profile'}
+                </p>
+              </div>
+
+              <button 
+                className="btn btn-primary" 
+                onClick={handleOpenEditStore}
+                disabled={loadingStore}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+              >
+                <Edit size={16} /> Edit Store
+              </button>
+            </div>
+
+            {/* Success Banner */}
+            {storeSuccessMessage && (
+              <div style={{ backgroundColor: 'rgba(52, 211, 153, 0.15)', border: '1px solid var(--text-success)', color: 'var(--text-success)', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <CheckCircle size={18} /> {storeSuccessMessage}
+              </div>
+            )}
+
+            {/* Loading / Error States */}
+            {loadingStore && !storeData ? (
+              <div style={{ textAlign: 'center', padding: '3rem' }}>
+                <Loader className="animate-spin" size={32} style={{ margin: '0 auto', color: 'var(--primary-accent)' }} />
+                <p style={{ color: 'var(--text-secondary)', marginTop: '0.75rem' }}>Loading store information...</p>
+              </div>
+            ) : storeError ? (
+              <div style={{ backgroundColor: 'rgba(248, 113, 113, 0.15)', border: '1px solid var(--text-danger)', color: 'var(--text-danger)', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem' }}>
+                {storeError}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                {/* 1. Store Overview Card */}
+                <div className="glass-card">
+                  <h3 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Store size={18} style={{ color: 'var(--primary-accent)' }} /> Store Overview
+                  </h3>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                    <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '1rem' }}>
+                      <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                        Verification Status
+                      </div>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 600, color: storeData?.verificationStatus === 'APPROVED' ? 'var(--text-success)' : storeData?.verificationStatus === 'REJECTED' ? 'var(--text-danger)' : 'var(--text-warning)' }}>
+                        {storeData?.verificationStatus || 'PENDING'}
+                      </div>
+                    </div>
+
+                    <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '1rem' }}>
+                      <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                        Member Since
+                      </div>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                        {storeData?.createdAt ? new Date(storeData.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}
+                      </div>
+                    </div>
+
+                    <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '1rem' }}>
+                      <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                        Contact Phone
+                      </div>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                        {storeData?.phoneNumber ? `+91 ${storeData.phoneNumber}` : 'N/A'}
+                      </div>
+                    </div>
+
+                    <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '1rem' }}>
+                      <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                        Business Type
+                      </div>
+                      <div style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--primary-accent)' }}>
+                        {storeData?.businessType || 'Individual'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Business Information Card */}
+                <div className="glass-card">
+                  <h3 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: '1rem' }}>
+                    Business Information
+                  </h3>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.25rem' }}>
+                    <div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>Business Name</span>
+                      <span style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)' }}>{storeData?.businessName || '—'}</span>
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>Owner / Full Name</span>
+                      <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-primary)' }}>
+                        {storeData?.email ? `Authorized Account Holder (${storeData.email})` : 'Authorized Seller'}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>Registered Email</span>
+                      <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-primary)' }}>{storeData?.email || '—'}</span>
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>Phone Number</span>
+                      <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-primary)' }}>{storeData?.phoneNumber || '—'}</span>
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>Business Type</span>
+                      <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-primary)' }}>{storeData?.businessType || 'Individual'}</span>
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>GSTIN</span>
+                      <span style={{ fontSize: '1rem', fontWeight: 500, color: storeData?.gstin ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+                        {storeData?.gstin || 'Not provided'}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>Seller Verification Status</span>
+                      <span style={{ fontSize: '0.95rem', fontWeight: 600, color: storeData?.verificationStatus === 'APPROVED' ? 'var(--text-success)' : storeData?.verificationStatus === 'REJECTED' ? 'var(--text-danger)' : 'var(--text-warning)' }}>
+                        {storeData?.verificationStatus || 'PENDING'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Store Address Card */}
+                <div className="glass-card">
+                  <h3 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <MapPin size={18} style={{ color: 'var(--primary-accent)' }} /> Store Address
+                  </h3>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.25rem' }}>
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>Address Line</span>
+                      <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-primary)' }}>{storeData?.address || '—'}</span>
+                    </div>
+
+                    {storeData?.street && (
+                      <div>
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>Street / Landmark</span>
+                        <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-primary)' }}>{storeData.street}</span>
+                      </div>
+                    )}
+
+                    <div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>City</span>
+                      <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-primary)' }}>{storeData?.city || 'Not provided'}</span>
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>District</span>
+                      <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-primary)' }}>{storeData?.district || 'Not provided'}</span>
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>State</span>
+                      <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-primary)' }}>{storeData?.state || 'Not provided'}</span>
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>PIN / Postal Code</span>
+                      <span style={{ fontSize: '1rem', fontWeight: 500, color: 'var(--text-primary)' }}>{storeData?.postalCode || 'Not provided'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Business Description Card */}
+                <div className="glass-card">
+                  <h3 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: '0.75rem' }}>
+                    Business Description
+                  </h3>
+                  <p style={{ color: storeData?.description ? 'var(--text-primary)' : 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: '1.6', margin: 0, whiteSpace: 'pre-wrap' }}>
+                    {storeData?.description || 'No business description provided yet. Click "Edit Store" to add details about your shop, products, and farming supplies.'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </main>
 
       {/* Centered Add/Edit Product Overlay Modal */}
@@ -2021,6 +2391,204 @@ function App() {
                 </div>
               );
             })()}
+          </div>
+        </div>
+      )}
+
+      {/* Edit Store Modal */}
+      {isEditStoreModalOpen && (
+        <div 
+          style={{ 
+            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, 
+            backgroundColor: 'rgba(0,0,0,0.7)', display: 'flex', 
+            justifyContent: 'center', alignItems: 'center', zIndex: 1100,
+            padding: '1rem', backdropFilter: 'blur(3px)'
+          }}
+          onClick={() => setIsEditStoreModalOpen(false)}
+        >
+          <div 
+            className="glass-card" 
+            style={{ width: '100%', maxWidth: '640px', maxHeight: '90vh', overflowY: 'auto', padding: '2rem', display: 'flex', flexDirection: 'column' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }}>
+              <div>
+                <h3 style={{ fontSize: '1.35rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
+                  Edit Store Information
+                </h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0.25rem 0 0 0' }}>
+                  Update your public shop profile and store address
+                </p>
+              </div>
+              <button 
+                onClick={() => setIsEditStoreModalOpen(false)}
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '0.4rem', borderRadius: '4px' }}
+                title="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {editStoreError && (
+              <div style={{ backgroundColor: 'rgba(248, 113, 113, 0.15)', border: '1px solid var(--text-danger)', color: 'var(--text-danger)', padding: '0.75rem 1rem', borderRadius: '6px', marginBottom: '1.25rem', fontSize: '0.9rem' }}>
+                {editStoreError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveStore}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Business Name *</label>
+                  <input 
+                    type="text" 
+                    className="form-control" 
+                    value={editStoreForm.businessName} 
+                    onChange={e => setEditStoreForm({ ...editStoreForm, businessName: e.target.value })} 
+                    placeholder="e.g. GreenEarth Organics" 
+                    required 
+                  />
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Phone Number * (10 Digits)</label>
+                  <input 
+                    type="tel" 
+                    className="form-control" 
+                    value={editStoreForm.phoneNumber} 
+                    onChange={e => setEditStoreForm({ ...editStoreForm, phoneNumber: e.target.value })} 
+                    placeholder="e.g. 9876543210" 
+                    maxLength={10}
+                    required 
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Business Type</label>
+                  <select 
+                    className="form-control" 
+                    value={editStoreForm.businessType} 
+                    onChange={e => setEditStoreForm({ ...editStoreForm, businessType: e.target.value })}
+                  >
+                    <option value="Individual">Individual</option>
+                    <option value="Retailer">Retailer</option>
+                    <option value="Wholesaler">Wholesaler</option>
+                    <option value="Manufacturer">Manufacturer</option>
+                    <option value="Cooperative">Cooperative</option>
+                    <option value="Distributor">Distributor</option>
+                  </select>
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">GSTIN (Optional, 15 Chars)</label>
+                  <input 
+                    type="text" 
+                    className="form-control" 
+                    value={editStoreForm.gstin} 
+                    onChange={e => setEditStoreForm({ ...editStoreForm, gstin: e.target.value.toUpperCase() })} 
+                    placeholder="e.g. 22AAAAA0000A1Z5" 
+                    maxLength={15}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginBottom: '1rem' }}>
+                <label className="form-label">Address Line *</label>
+                <input 
+                  type="text" 
+                  className="form-control" 
+                  value={editStoreForm.address} 
+                  onChange={e => setEditStoreForm({ ...editStoreForm, address: e.target.value })} 
+                  placeholder="e.g. 45, Market Yard, Hadapsar" 
+                  required 
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Street / Landmark</label>
+                  <input 
+                    type="text" 
+                    className="form-control" 
+                    value={editStoreForm.street} 
+                    onChange={e => setEditStoreForm({ ...editStoreForm, street: e.target.value })} 
+                    placeholder="e.g. Near APMC Gate 2" 
+                  />
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">City</label>
+                  <input 
+                    type="text" 
+                    className="form-control" 
+                    value={editStoreForm.city} 
+                    onChange={e => setEditStoreForm({ ...editStoreForm, city: e.target.value })} 
+                    placeholder="e.g. Pune" 
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">District</label>
+                  <input 
+                    type="text" 
+                    className="form-control" 
+                    value={editStoreForm.district} 
+                    onChange={e => setEditStoreForm({ ...editStoreForm, district: e.target.value })} 
+                    placeholder="e.g. Pune" 
+                  />
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">State</label>
+                  <input 
+                    type="text" 
+                    className="form-control" 
+                    value={editStoreForm.state} 
+                    onChange={e => setEditStoreForm({ ...editStoreForm, state: e.target.value })} 
+                    placeholder="e.g. Maharashtra" 
+                  />
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">PIN Code (6 Digits)</label>
+                  <input 
+                    type="text" 
+                    className="form-control" 
+                    value={editStoreForm.postalCode} 
+                    onChange={e => setEditStoreForm({ ...editStoreForm, postalCode: e.target.value })} 
+                    placeholder="e.g. 411037" 
+                    maxLength={6}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                <label className="form-label">Business Description</label>
+                <textarea 
+                  className="form-control" 
+                  rows={3} 
+                  value={editStoreForm.description} 
+                  onChange={e => setEditStoreForm({ ...editStoreForm, description: e.target.value })} 
+                  placeholder="Describe your store, products, and farming specialties..." 
+                />
+              </div>
+
+              <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '0.75rem', marginBottom: '1.5rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                ℹ️ Account Role, User ID, and Seller Verification Status are permanently secured and governed by platform administrators.
+              </div>
+
+              <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setIsEditStoreModalOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingStore}>
+                  {savingStore ? <Loader className="animate-spin" size={16} /> : 'Save Changes'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

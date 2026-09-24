@@ -1036,3 +1036,201 @@ export const deleteSellerProduct = async (req: Request, res: Response): Promise<
     res.status(500).json({ status: 'error', message: 'Failed to delete product' });
   }
 };
+
+// ==========================================
+// Seller Store Profile Management
+// ==========================================
+
+export const getSellerStore = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ status: 'error', message: 'Unauthorized: No active session' });
+      return;
+    }
+
+    const seller = await prisma.sellerProfile.findUnique({
+      where: { userId: req.user.id },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            role: true,
+            createdAt: true,
+            isActive: true,
+          },
+        },
+      },
+    });
+
+    if (!seller) {
+      res.status(404).json({ status: 'error', message: 'Seller profile not found' });
+      return;
+    }
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        store: {
+          id: seller.id,
+          userId: seller.userId,
+          businessName: seller.businessName,
+          email: seller.user.email,
+          phoneNumber: seller.phoneNumber,
+          businessType: seller.businessType || 'Individual',
+          gstin: seller.gstin || null,
+          pan: seller.pan || null,
+          address: seller.address,
+          street: seller.street || null,
+          city: seller.city || null,
+          district: seller.district || null,
+          state: seller.state || null,
+          postalCode: seller.postalCode || null,
+          description: seller.description || null,
+          verificationStatus: seller.verificationStatus,
+          rejectionReason: seller.rejectionReason || null,
+          createdAt: seller.createdAt,
+          updatedAt: seller.updatedAt,
+        },
+      },
+    });
+  } catch (error: any) {
+    console.error('Get Seller Store Error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to retrieve store information' });
+  }
+};
+
+export const updateSellerStore = async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ status: 'error', message: 'Unauthorized: No active session' });
+      return;
+    }
+
+    const existingSeller = await prisma.sellerProfile.findUnique({
+      where: { userId: req.user.id },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            role: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
+
+    if (!existingSeller) {
+      res.status(404).json({ status: 'error', message: 'Seller profile not found' });
+      return;
+    }
+
+    const {
+      businessName,
+      phoneNumber,
+      address,
+      street,
+      city,
+      district,
+      state,
+      postalCode,
+      gstin,
+      businessType,
+      description,
+    } = req.body;
+
+    // Required fields validation
+    if (!businessName || typeof businessName !== 'string' || !businessName.trim()) {
+      res.status(400).json({ status: 'error', message: 'Business name cannot be empty' });
+      return;
+    }
+
+    if (!phoneNumber || typeof phoneNumber !== 'string' || !phoneNumber.trim()) {
+      res.status(400).json({ status: 'error', message: 'Phone number cannot be empty' });
+      return;
+    }
+
+    if (!/^\d{10}$/.test(phoneNumber.trim())) {
+      res.status(400).json({ status: 'error', message: 'Phone number must be exactly 10 digits' });
+      return;
+    }
+
+    if (!address || typeof address !== 'string' || !address.trim()) {
+      res.status(400).json({ status: 'error', message: 'Address cannot be empty' });
+      return;
+    }
+
+    if (postalCode && typeof postalCode === 'string' && postalCode.trim() && !/^\d{6}$/.test(postalCode.trim())) {
+      res.status(400).json({ status: 'error', message: 'Postal PIN code must be exactly 6 digits' });
+      return;
+    }
+
+    if (gstin && typeof gstin === 'string' && gstin.trim()) {
+      const trimmedGstin = gstin.trim();
+      if (trimmedGstin.length !== 15) {
+        res.status(400).json({ status: 'error', message: 'GSTIN must be exactly 15 characters if provided' });
+        return;
+      }
+    }
+
+    const updatedSeller = await prisma.sellerProfile.update({
+      where: { userId: req.user.id },
+      data: {
+        businessName: businessName.trim(),
+        phoneNumber: phoneNumber.trim(),
+        address: address.trim(),
+        street: street && typeof street === 'string' && street.trim() ? street.trim() : null,
+        city: city && typeof city === 'string' && city.trim() ? city.trim() : null,
+        district: district && typeof district === 'string' && district.trim() ? district.trim() : null,
+        state: state && typeof state === 'string' && state.trim() ? state.trim() : null,
+        postalCode: postalCode && typeof postalCode === 'string' && postalCode.trim() ? postalCode.trim() : null,
+        gstin: gstin && typeof gstin === 'string' && gstin.trim() ? gstin.trim() : null,
+        businessType: businessType && typeof businessType === 'string' && businessType.trim() ? businessType.trim() : null,
+        description: description && typeof description === 'string' && description.trim() ? description.trim() : null,
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            role: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Store profile updated successfully',
+      data: {
+        store: {
+          id: updatedSeller.id,
+          userId: updatedSeller.userId,
+          businessName: updatedSeller.businessName,
+          email: updatedSeller.user.email,
+          phoneNumber: updatedSeller.phoneNumber,
+          businessType: updatedSeller.businessType || 'Individual',
+          gstin: updatedSeller.gstin || null,
+          pan: updatedSeller.pan || null,
+          address: updatedSeller.address,
+          street: updatedSeller.street || null,
+          city: updatedSeller.city || null,
+          district: updatedSeller.district || null,
+          state: updatedSeller.state || null,
+          postalCode: updatedSeller.postalCode || null,
+          description: updatedSeller.description || null,
+          verificationStatus: updatedSeller.verificationStatus,
+          rejectionReason: updatedSeller.rejectionReason || null,
+          createdAt: updatedSeller.createdAt,
+          updatedAt: updatedSeller.updatedAt,
+        },
+      },
+    });
+  } catch (error: any) {
+    console.error('Update Seller Store Error:', error);
+    res.status(500).json({ status: 'error', message: 'Failed to update store information' });
+  }
+};
+

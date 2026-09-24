@@ -298,6 +298,102 @@ describe('Admin Management & Platform Dashboard API Tests (Phase 5)', () => {
 
       expect(res.status).toBe(403);
     });
+
+    it('should allow SELLER to fetch their store profile via GET /api/seller/store', async () => {
+      const res = await request(app)
+        .get('/api/seller/store')
+        .set('Authorization', `Bearer ${sellerToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('success');
+      expect(res.body.data.store).toBeDefined();
+      expect(res.body.data.store.businessName).toBe('GreenEarth Organics');
+      expect(res.body.data.store.email).toBe('seller@kisankart.com');
+      expect(res.body.data.store.phoneNumber).toBe('9876543210');
+      expect(res.body.data.store.verificationStatus).toBe('APPROVED');
+      expect(res.body.data.store).toHaveProperty('address');
+    });
+
+    it('should allow SELLER to update store profile via PUT /api/seller/store', async () => {
+      const updatePayload = {
+        businessName: 'GreenEarth Organics Store',
+        phoneNumber: '9876543211',
+        address: '45, Market Yard, Hadapsar',
+        street: 'Main Market Road',
+        city: 'Pune',
+        district: 'Pune',
+        state: 'Maharashtra',
+        postalCode: '411028',
+        businessType: 'Retailer',
+        description: 'Leading organic seeds and fertilizers supplier in Maharashtra.',
+      };
+
+      const res = await request(app)
+        .put('/api/seller/store')
+        .set('Authorization', `Bearer ${sellerToken}`)
+        .send(updatePayload);
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('success');
+      expect(res.body.data.store.businessName).toBe('GreenEarth Organics Store');
+      expect(res.body.data.store.phoneNumber).toBe('9876543211');
+      expect(res.body.data.store.city).toBe('Pune');
+      expect(res.body.data.store.postalCode).toBe('411028');
+      expect(res.body.data.store.businessType).toBe('Retailer');
+      expect(res.body.data.store.verificationStatus).toBe('APPROVED'); // verificationStatus remains untouched
+
+      // Restore original name and details
+      await request(app)
+        .put('/api/seller/store')
+        .set('Authorization', `Bearer ${sellerToken}`)
+        .send({
+          businessName: 'GreenEarth Organics',
+          phoneNumber: '9876543210',
+          address: '45, Market Yard, Pune, Maharashtra - 411037',
+          city: 'Pune',
+          state: 'Maharashtra',
+          postalCode: '411037',
+        });
+    });
+
+    it('should reject invalid phone number or invalid PIN code on store update', async () => {
+      const invalidPhoneRes = await request(app)
+        .put('/api/seller/store')
+        .set('Authorization', `Bearer ${sellerToken}`)
+        .send({
+          businessName: 'Valid Name',
+          phoneNumber: '12345', // invalid
+          address: 'Valid Address',
+        });
+      expect(invalidPhoneRes.status).toBe(400);
+      expect(invalidPhoneRes.body.message).toContain('Phone number must be exactly 10 digits');
+
+      const invalidPinRes = await request(app)
+        .put('/api/seller/store')
+        .set('Authorization', `Bearer ${sellerToken}`)
+        .send({
+          businessName: 'Valid Name',
+          phoneNumber: '9876543210',
+          address: 'Valid Address',
+          postalCode: '123', // invalid PIN
+        });
+      expect(invalidPinRes.status).toBe(400);
+      expect(invalidPinRes.body.message).toContain('Postal PIN code must be exactly 6 digits');
+    });
+
+    it('should block non-seller (Farmer) from accessing store endpoints', async () => {
+      const getRes = await request(app)
+        .get('/api/seller/store')
+        .set('Authorization', `Bearer ${farmerToken}`);
+      expect(getRes.status).toBe(403);
+
+      const putRes = await request(app)
+        .put('/api/seller/store')
+        .set('Authorization', `Bearer ${farmerToken}`)
+        .send({ businessName: 'Hacked Store', phoneNumber: '9876543210', address: 'Any' });
+      expect(putRes.status).toBe(403);
+    });
   });
 });
+
 
