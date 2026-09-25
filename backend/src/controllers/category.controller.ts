@@ -4,6 +4,19 @@ import { categorySchema } from '../validators/catalog.validator';
 
 export const getCategories = async (req: Request, res: Response): Promise<void> => {
   try {
+    // Ensure 'Other' category exists in the system
+    let otherCategory = await prisma.category.findUnique({
+      where: { name: 'Other' },
+    });
+    if (!otherCategory) {
+      await prisma.category.create({
+        data: {
+          name: 'Other',
+          description: 'Other agriculture and farming products',
+        },
+      });
+    }
+
     const categories = await prisma.category.findMany({
       include: {
         subcategories: true,

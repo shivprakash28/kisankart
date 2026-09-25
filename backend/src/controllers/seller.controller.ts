@@ -698,6 +698,7 @@ export const createSellerProduct = async (req: Request, res: Response): Promise<
       brand,
       description,
       subcategoryId,
+      customSubcategory,
       price, // Original MRP
       discountPrice, // Selling Price
       unit,
@@ -706,8 +707,10 @@ export const createSellerProduct = async (req: Request, res: Response): Promise<
       images, // Array of { data: string; isPrimary: boolean } (new multi-image support)
     } = req.body;
 
+    const isCustomSub = typeof customSubcategory === 'string' && customSubcategory.trim().length > 0;
+
     // Validations
-    if (!name || !brand || !description || !subcategoryId || !price || !discountPrice || !unit || stock === undefined) {
+    if (!name || !brand || !description || (!subcategoryId && !isCustomSub) || !price || !discountPrice || !unit || stock === undefined) {
       res.status(400).json({ status: 'error', message: 'Required fields cannot be empty' });
       return;
     }
@@ -765,12 +768,49 @@ export const createSellerProduct = async (req: Request, res: Response): Promise<
       }
     }
 
+    // Resolve subcategoryId (support custom subcategory under 'Other' category)
+    let finalSubcategoryId: number;
+    if (isCustomSub) {
+      const subName = customSubcategory.trim();
+      let otherCategory = await prisma.category.findUnique({
+        where: { name: 'Other' },
+      });
+      if (!otherCategory) {
+        otherCategory = await prisma.category.create({
+          data: {
+            name: 'Other',
+            description: 'Other agriculture and farming products',
+          },
+        });
+      }
+
+      let sub = await prisma.subcategory.findFirst({
+        where: {
+          categoryId: otherCategory.id,
+          name: { equals: subName, mode: 'insensitive' },
+        },
+      });
+
+      if (!sub) {
+        sub = await prisma.subcategory.create({
+          data: {
+            categoryId: otherCategory.id,
+            name: subName,
+            description: `Custom ${subName} subcategory under Other`,
+          },
+        });
+      }
+      finalSubcategoryId = sub.id;
+    } else {
+      finalSubcategoryId = parseInt(subcategoryId, 10);
+    }
+
     // Transactional save
     const product = await prisma.$transaction(async (tx) => {
       const prod = await tx.product.create({
         data: {
           sellerId: seller.id,
-          subcategoryId: parseInt(subcategoryId, 10),
+          subcategoryId: finalSubcategoryId,
           name,
           brand,
           description,
@@ -850,6 +890,7 @@ export const updateSellerProduct = async (req: Request, res: Response): Promise<
       brand,
       description,
       subcategoryId,
+      customSubcategory,
       price,
       discountPrice,
       unit,
@@ -910,6 +951,43 @@ export const updateSellerProduct = async (req: Request, res: Response): Promise<
       }
     }
 
+    // Resolve subcategoryId if updated
+    let finalSubcategoryId: number | undefined = undefined;
+    if (customSubcategory && typeof customSubcategory === 'string' && customSubcategory.trim().length > 0) {
+      const subName = customSubcategory.trim();
+      let otherCategory = await prisma.category.findUnique({
+        where: { name: 'Other' },
+      });
+      if (!otherCategory) {
+        otherCategory = await prisma.category.create({
+          data: {
+            name: 'Other',
+            description: 'Other agriculture and farming products',
+          },
+        });
+      }
+
+      let sub = await prisma.subcategory.findFirst({
+        where: {
+          categoryId: otherCategory.id,
+          name: { equals: subName, mode: 'insensitive' },
+        },
+      });
+
+      if (!sub) {
+        sub = await prisma.subcategory.create({
+          data: {
+            categoryId: otherCategory.id,
+            name: subName,
+            description: `Custom ${subName} subcategory under Other`,
+          },
+        });
+      }
+      finalSubcategoryId = sub.id;
+    } else if (subcategoryId !== undefined) {
+      finalSubcategoryId = parseInt(subcategoryId, 10);
+    }
+
     const product = await prisma.$transaction(async (tx) => {
       const prod = await tx.product.update({
         where: { id },
@@ -917,7 +995,7 @@ export const updateSellerProduct = async (req: Request, res: Response): Promise<
           name: name !== undefined ? name : existing.name,
           brand: brand !== undefined ? brand : existing.brand,
           description: description !== undefined ? description : existing.description,
-          subcategoryId: subcategoryId !== undefined ? parseInt(subcategoryId, 10) : existing.subcategoryId,
+          subcategoryId: finalSubcategoryId !== undefined ? finalSubcategoryId : existing.subcategoryId,
           price: mrpValue,
           discountPrice: sellingPriceValue,
           unit: unit !== undefined ? unit : existing.unit,

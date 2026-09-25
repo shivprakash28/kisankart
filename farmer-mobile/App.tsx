@@ -2793,30 +2793,6 @@ const popularProducts = products
                     </View>
                   </View>
 
-                  {/* Left Arrow Button */}
-                  <TouchableOpacity 
-                    style={[styles.sliderArrow, styles.sliderArrowLeft, !isDesktop && { width: 30, height: 30, borderRadius: 15, left: 8 }]}
-                    onPress={() => {
-                      setActiveSlideIndex(prev => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
-                    }}
-                    accessibilityLabel="Previous slide"
-                    activeOpacity={0.8}
-                  >
-                    <Feather name="chevron-left" size={isDesktop ? 20 : 16} color="#1b4332" />
-                  </TouchableOpacity>
-
-                  {/* Right Arrow Button */}
-                  <TouchableOpacity 
-                    style={[styles.sliderArrow, styles.sliderArrowRight, !isDesktop && { width: 30, height: 30, borderRadius: 15, right: 8 }]}
-                    onPress={() => {
-                      setActiveSlideIndex(prev => (prev + 1) % HERO_SLIDES.length);
-                    }}
-                    accessibilityLabel="Next slide"
-                    activeOpacity={0.8}
-                  >
-                    <Feather name="chevron-right" size={isDesktop ? 20 : 16} color="#1b4332" />
-                  </TouchableOpacity>
-
                   {/* Dot Indicators */}
                   <View style={styles.sliderDotsContainer}>
                     {HERO_SLIDES.map((slide, idx) => {

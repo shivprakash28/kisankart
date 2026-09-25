@@ -170,6 +170,7 @@ function App() {
   const [prodSpecs, setProdSpecs] = useState('');
   const [selectedCatId, setSelectedCatId] = useState('');
   const [selectedSubId, setSelectedSubId] = useState('');
+  const [customSubcategory, setCustomSubcategory] = useState('');
 
   // Store Tab state
   const [storeData, setStoreData] = useState<StoreData | null>(null);
@@ -698,7 +699,22 @@ function App() {
           body: JSON.stringify(body),
         });
       } else {
-        body.subcategoryId = parseInt(selectedSubId);
+        if (isOtherCategory) {
+          if (!customSubcategory.trim()) {
+            setModalError('Please enter a subcategory name');
+            return;
+          }
+          body.customSubcategory = customSubcategory.trim();
+          if (selectedCategory && selectedCategory.name.toLowerCase() === 'other') {
+            body.categoryId = selectedCategory.id;
+          }
+        } else {
+          if (!selectedSubId) {
+            setModalError('Please select a subcategory');
+            return;
+          }
+          body.subcategoryId = parseInt(selectedSubId);
+        }
         body.stock = parseInt(prodStock);
         response = await fetch(`${API_BASE_URL}/seller/products`, {
           method: 'POST',
@@ -739,6 +755,7 @@ function App() {
     setProdSpecs('');
     setSelectedCatId('');
     setSelectedSubId('');
+    setCustomSubcategory('');
     setUploadedImages([]);
   };
 
@@ -839,7 +856,9 @@ function App() {
   };
 
   // Helper to find subcategories for selected category
-  const activeSubcategories = categories.find(c => c.id === parseInt(selectedCatId))?.subcategories || [];
+  const selectedCategory = categories.find(c => c.id.toString() === selectedCatId.toString());
+  const isOtherCategory = selectedCatId === 'other' || selectedCatId === '-1' || (selectedCategory && selectedCategory.name.toLowerCase() === 'other');
+  const activeSubcategories = selectedCategory?.subcategories || [];
 
   // 1. Render Unauthenticated Login/Register Screen
   if (!token || !userProfile) {
@@ -1758,6 +1777,7 @@ function App() {
                       <th>Order ID</th>
                       <th>Date</th>
                       <th>Customer Details</th>
+                      <th>Product Name</th>
                       <th>Ordered Items</th>
                       <th>Total Amount</th>
                       <th>Payment Method</th>
@@ -1785,6 +1805,13 @@ function App() {
                                 ? `${order.user.addresses[0].street}, ${order.user.addresses[0].city}` 
                                 : 'Default Profile Address'}
                             </div>
+                          </td>
+                          <td>
+                            {order.items.map((item: any) => (
+                              <div key={item.id} style={{ fontSize: '0.85rem' }}>
+                                {item.product?.name || item.product.name}
+                              </div>
+                            ))}
                           </td>
                           <td>
                             {order.items.map((item: any) => (
@@ -1830,7 +1857,7 @@ function App() {
                     })}
                     {orders.length === 0 && (
                       <tr>
-                        <td colSpan={9} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+                        <td colSpan={10} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
                           No customer orders recorded for your products.
                         </td>
                       </tr>
@@ -2099,17 +2126,50 @@ function App() {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                   <div className="form-group">
                     <label className="form-label">Category *</label>
-                    <select className="form-control" value={selectedCatId} onChange={(e) => { setSelectedCatId(e.target.value); setSelectedSubId(''); }} required>
+                    <select 
+                      className="form-control" 
+                      value={selectedCatId} 
+                      onChange={(e) => { 
+                        setSelectedCatId(e.target.value); 
+                        setSelectedSubId(''); 
+                        setCustomSubcategory(''); 
+                      }} 
+                      required
+                    >
                       <option value="">Select Category</option>
-                      {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      {categories.filter(c => c.name.toLowerCase() !== 'other').map(c => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                      {categories.find(c => c.name.toLowerCase() === 'other') ? (
+                        <option value={categories.find(c => c.name.toLowerCase() === 'other')!.id}>Other</option>
+                      ) : (
+                        <option value="other">Other</option>
+                      )}
                     </select>
                   </div>
                   <div className="form-group">
                     <label className="form-label">Subcategory *</label>
-                    <select className="form-control" value={selectedSubId} onChange={(e) => setSelectedSubId(e.target.value)} required disabled={!selectedCatId}>
-                      <option value="">Select Subcategory</option>
-                      {activeSubcategories.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </select>
+                    {isOtherCategory ? (
+                      <input 
+                        type="text" 
+                        className="form-control" 
+                        value={customSubcategory} 
+                        onChange={(e) => setCustomSubcategory(e.target.value)} 
+                        placeholder="Enter subcategory name" 
+                        required 
+                      />
+                    ) : (
+                      <select 
+                        className="form-control" 
+                        value={selectedSubId} 
+                        onChange={(e) => setSelectedSubId(e.target.value)} 
+                        required 
+                        disabled={!selectedCatId}
+                      >
+                        <option value="">Select Subcategory</option>
+                        {activeSubcategories.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
+                    )}
                   </div>
                 </div>
               )}

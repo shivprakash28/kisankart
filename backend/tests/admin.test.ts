@@ -394,6 +394,63 @@ describe('Admin Management & Platform Dashboard API Tests (Phase 5)', () => {
       expect(putRes.status).toBe(403);
     });
   });
+
+  describe('Seller Custom Subcategory & Order Product Details', () => {
+    let createdCustomProdId: number;
+
+    it('should allow SELLER to create a product with customSubcategory under Other category', async () => {
+      const res = await request(app)
+        .post('/api/seller/products')
+        .set('Authorization', `Bearer ${sellerToken}`)
+        .send({
+          name: 'Garden Pruning Secateur',
+          brand: 'Falcon Tools',
+          description: 'High quality heavy duty garden pruning secateur',
+          customSubcategory: 'Hand Tools',
+          price: 999,
+          discountPrice: 799,
+          unit: 'Piece',
+          stock: 35,
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.status).toBe('success');
+      expect(res.body.data.product).toHaveProperty('id');
+      createdCustomProdId = res.body.data.product.id;
+    });
+
+    it('should persist custom subcategory and link it to Other category in seller products list', async () => {
+      const res = await request(app)
+        .get('/api/seller/products')
+        .set('Authorization', `Bearer ${sellerToken}`);
+
+      expect(res.status).toBe(200);
+      const found = res.body.data.products.find((p: any) => p.id === createdCustomProdId);
+      expect(found).toBeDefined();
+      expect(found.name).toBe('Garden Pruning Secateur');
+      expect(found.subcategory.name).toBe('Hand Tools');
+      expect(found.subcategory.category.name).toBe('Other');
+    });
+
+    it('should verify seller orders API includes product name and quantity for Ordered Items display', async () => {
+      const res = await request(app)
+        .get('/api/seller/orders')
+        .set('Authorization', `Bearer ${sellerToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('success');
+      expect(Array.isArray(res.body.data.orders)).toBe(true);
+      if (res.body.data.orders.length > 0) {
+        const order = res.body.data.orders[0];
+        expect(Array.isArray(order.items)).toBe(true);
+        if (order.items.length > 0) {
+          expect(order.items[0]).toHaveProperty('quantity');
+          expect(order.items[0]).toHaveProperty('product');
+          expect(order.items[0].product).toHaveProperty('name');
+        }
+      }
+    });
+  });
 });
 
 
