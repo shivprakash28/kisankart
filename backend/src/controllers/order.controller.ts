@@ -17,7 +17,8 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    const { addressId } = parsed.data;
+    const { addressId, paymentMethod = 'RAZORPAY' } = parsed.data;
+    const isCod = paymentMethod === 'COD' || paymentMethod === 'CASH_ON_DELIVERY';
 
     // 1. Get farmer's cart
     const cart = await prisma.cart.findUnique({
@@ -50,13 +51,20 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
     }
 
     // 3. Atomically place order inside a Prisma Transaction
-    const razorpayOrder = await createRazorpayOrder(
-  cart.items.reduce((total, item) => {
-    const price = item.product.discountPrice ?? item.product.price;
-    return total + price * item.quantity;
-  }, 0),
-  `order_${req.user.id}_${Date.now()}`
-);
+    const cartTotalAmount = cart.items.reduce((total, item) => {
+      const price = item.product.discountPrice ?? item.product.price;
+      return total + price * item.quantity;
+    }, 0);
+
+    let razorpayOrder: { id: string } | null = null;
+    if (!isCod) {
+      razorpayOrder = await createRazorpayOrder(
+        cartTotalAmount,
+        `order_${req.user.id}_${Date.now()}`
+      );
+    }
+
+    const codOrderId = `cod_${req.user.id}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 
     const order = await prisma.$transaction(async (tx) => {
       let totalAmount = 0;
@@ -94,7 +102,8 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
           userId: req.user!.id,
           addressId: address.id,
           totalAmount,
-          status: OrderStatus.PENDING,
+          status: isCod ? OrderStatus.CONFIRMED : OrderStatus.PENDING,
+          paymentStatus: PaymentStatus.PENDING,
           items: {
             create: orderItemsData,
           },
@@ -104,17 +113,15 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
         },
       });
 
-
-
       await tx.payment.create({
-      data: {
-              orderId: newOrder.id,
-              amount: totalAmount,
-              razorpayOrderId: razorpayOrder.id,
-              razorpayPaymentId: null,
-              status: PaymentStatus.PENDING,
-            },
-        });
+        data: {
+          orderId: newOrder.id,
+          amount: totalAmount,
+          razorpayOrderId: isCod ? codOrderId : razorpayOrder!.id,
+          razorpayPaymentId: null,
+          status: PaymentStatus.PENDING,
+        },
+      });
 
       // Reduce Inventory Stock Count and Toggle Availability
       for (const item of cart.items) {
@@ -154,17 +161,21 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
     });
 
     const payment = await prisma.payment.findFirst({
-  where: { orderId: order.id },
-});
+      where: { orderId: order.id },
+    });
 
-res.status(201).json({
-  status: 'success',
-  message: 'Order created successfully',
-  data: {
-    order,
-    payment,
-  },
-});
+    res.status(201).json({
+      status: 'success',
+      message: isCod ? 'Order placed successfully with Cash on Delivery' : 'Order created successfully',
+      data: {
+        order: {
+          ...order,
+          paymentMethod: isCod ? 'Cash on Delivery' : 'Razorpay (UPI)',
+        },
+        payment,
+        razorpayOrderId: isCod ? codOrderId : razorpayOrder?.id,
+      },
+    });
   } catch (error: any) {
     console.error('Order Creation Transaction Failure:', error);
     res.status(400).json({ status: 'error', message: error.message || 'Failed to place order' });
@@ -194,7 +205,15 @@ export const getFarmerOrders = async (req: Request, res: Response): Promise<void
       orderBy: { createdAt: 'desc' },
     });
 
-    res.status(200).json({ status: 'success', data: { orders } });
+    const formattedOrders = orders.map((order) => {
+      const isCod = order.payments?.some((p) => p.razorpayOrderId?.startsWith('cod_'));
+      return {
+        ...order,
+        paymentMethod: isCod ? 'Cash on Delivery' : 'Razorpay (UPI)',
+      };
+    });
+
+    res.status(200).json({ status: 'success', data: { orders: formattedOrders } });
   } catch (error: any) {
     console.error('Get Farmer Orders Error:', error);
     res.status(500).json({ status: 'error', message: 'Failed to fetch order history' });
@@ -234,7 +253,13 @@ export const getFarmerOrderById = async (req: Request, res: Response): Promise<v
       return;
     }
 
-    res.status(200).json({ status: 'success', data: { order } });
+    const isCod = order.payments?.some((p) => p.razorpayOrderId?.startsWith('cod_'));
+    const formattedOrder = {
+      ...order,
+      paymentMethod: isCod ? 'Cash on Delivery' : 'Razorpay (UPI)',
+    };
+
+    res.status(200).json({ status: 'success', data: { order: formattedOrder } });
   } catch (error: any) {
     console.error('Get Farmer Order By ID Error:', error);
     res.status(500).json({ status: 'error', message: 'Failed to retrieve order details' });
@@ -289,7 +314,15 @@ export const getSellerOrders = async (req: Request, res: Response): Promise<void
       orderBy: { createdAt: 'desc' },
     });
 
-    res.status(200).json({ status: 'success', data: { orders } });
+    const formattedOrders = orders.map((order) => {
+      const isCod = order.payments?.some((p) => p.razorpayOrderId?.startsWith('cod_'));
+      return {
+        ...order,
+        paymentMethod: isCod ? 'Cash on Delivery' : 'Razorpay (UPI)',
+      };
+    });
+
+    res.status(200).json({ status: 'success', data: { orders: formattedOrders } });
   } catch (error: any) {
     console.error('Get Seller Orders Error:', error);
     res.status(500).json({ status: 'error', message: 'Failed to fetch seller orders' });
@@ -355,7 +388,13 @@ export const getSellerOrderById = async (req: Request, res: Response): Promise<v
     // Filter items to show only this seller's products
     order.items = order.items.filter((item) => item.product.sellerId === seller.id);
 
-    res.status(200).json({ status: 'success', data: { order } });
+    const isCod = order.payments?.some((p) => p.razorpayOrderId?.startsWith('cod_'));
+    const formattedOrder = {
+      ...order,
+      paymentMethod: isCod ? 'Cash on Delivery' : 'Razorpay (UPI)',
+    };
+
+    res.status(200).json({ status: 'success', data: { order: formattedOrder } });
   } catch (error: any) {
     console.error('Get Seller Order By ID Error:', error);
     res.status(500).json({ status: 'error', message: 'Failed to retrieve order details' });

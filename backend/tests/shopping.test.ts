@@ -225,6 +225,36 @@ describe('Shopping & Orders API Tests (Phase 4)', () => {
         .set('Authorization', `Bearer ${seller2Token}`);
       expect(res.status).toBe(403);
     });
+
+    it('should place an order with Cash on Delivery (COD) without Razorpay', async () => {
+      // 1. Add item to cart
+      await request(app)
+        .post('/api/cart/items')
+        .set('Authorization', `Bearer ${farmerToken}`)
+        .send({ productId: seller1ProductId, quantity: 1 });
+
+      // 2. Place COD order
+      const res = await request(app)
+        .post('/api/orders')
+        .set('Authorization', `Bearer ${farmerToken}`)
+        .send({ addressId: testAddressId, paymentMethod: 'COD' });
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.order).toHaveProperty('id');
+      expect(res.body.data.order.status).toBe('CONFIRMED');
+      expect(res.body.data.order.paymentStatus).toBe('PENDING');
+      expect(res.body.data.order.paymentMethod).toBe('Cash on Delivery');
+      expect(res.body.data.payment.razorpayOrderId).toMatch(/^cod_/);
+
+      // 3. Verify getFarmerOrderById includes paymentMethod
+      const orderDetailsRes = await request(app)
+        .get(`/api/orders/${res.body.data.order.id}`)
+        .set('Authorization', `Bearer ${farmerToken}`);
+
+      expect(orderDetailsRes.status).toBe(200);
+      expect(orderDetailsRes.body.data.order.paymentMethod).toBe('Cash on Delivery');
+      expect(orderDetailsRes.body.data.order.status).toBe('CONFIRMED');
+    });
   });
 
   describe('Seller Order Management & Status isolation', () => {

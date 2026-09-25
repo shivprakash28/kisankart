@@ -1,6 +1,6 @@
+import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import path from 'path';
 import healthRoutes from './routes/health.routes';
 import authRoutes from './routes/auth.routes';
@@ -8,9 +8,6 @@ import catalogRoutes from './routes/catalog.routes';
 import shoppingRoutes from './routes/shopping.routes';
 import adminRoutes from './routes/admin.routes';
 import sellerRoutes from './routes/seller.routes';
-
-// Load environment variables
-dotenv.config();
 
 const app = express();
 

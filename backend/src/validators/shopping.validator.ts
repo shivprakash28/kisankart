@@ -16,6 +16,7 @@ export const wishlistSchema = z.object({
 
 export const orderCreateSchema = z.object({
   addressId: z.number({ required_error: 'addressId is required' }).int().positive(),
+  paymentMethod: z.enum(['RAZORPAY', 'COD', 'CASH_ON_DELIVERY']).optional().default('RAZORPAY'),
 });
 
 export const orderStatusUpdateSchema = z.object({

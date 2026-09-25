@@ -74,6 +74,7 @@ interface Order {
   totalAmount: number;
   status: string;
   paymentStatus: string;
+  paymentMethod?: string;
   createdAt: string;
   address?: Address;
   items: {
@@ -83,7 +84,7 @@ interface Order {
     priceAtPurchase: number;
     product: Product;
   }[];
-  payments?: { status: string; method: string }[];
+  payments?: { status: string; method?: string }[];
 }
 
 const API_BASE_URL = Platform.OS === 'android'
@@ -91,6 +92,16 @@ const API_BASE_URL = Platform.OS === 'android'
   : (typeof window !== 'undefined' && window.location && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
       ? `http://${window.location.hostname}:5000/api`
       : 'http://localhost:5000/api');
+
+// Web Test/Demo Mode flag:
+// When true on Web, clicking Pay immediately completes the test payment and verifies it on the backend,
+// skipping the interactive Razorpay mock bank popup in test environments.
+// Controlled via EXPO_PUBLIC_AUTO_TEST_PAYMENT (defaults to true for web test/demo flow).
+const IS_WEB_AUTO_PAYMENT_TEST_MODE =
+  Platform.OS === 'web' &&
+  (typeof process !== 'undefined' && (process.env as any)?.EXPO_PUBLIC_AUTO_TEST_PAYMENT !== undefined
+    ? (process.env as any).EXPO_PUBLIC_AUTO_TEST_PAYMENT === 'true'
+    : true);
 
 // Categorized high-definition Unsplash images mapper to solve mismatched placeholders
 // Categorized high-definition Unsplash images mapper to solve mismatched placeholders
@@ -362,6 +373,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'home' | 'wishlist' | 'cart' | 'orders' | 'profile'>('home');
   const [activeScreen, setActiveScreen] = useState<'list' | 'details' | 'checkout' | 'confirmation'>('list');
   const [checkoutStep, setCheckoutStep] = useState<'address' | 'payment'>('address');
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'RAZORPAY' | 'COD' | null>(null);
+  const [isPlacingOrder, setIsPlacingOrder] = useState<boolean>(false);
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
   const [selectedProductDetails, setSelectedProductDetails] = useState<Product | null>(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
@@ -1138,7 +1151,11 @@ useEffect(() => {
       });
       const json = await response.json();
       if (json.status === 'success') {
-        setOrders(json.data.orders || []);
+        const mappedOrders = (json.data.orders || []).map((o: any) => ({
+          ...o,
+          paymentMethod: o.paymentMethod || 'Razorpay (UPI)',
+        }));
+        setOrders(mappedOrders);
       }
     } catch (err) {
       console.error('Orders fetch failed:', err);
@@ -1154,7 +1171,10 @@ useEffect(() => {
       });
       const json = await response.json();
       if (json.status === 'success') {
-        setSelectedOrderDetails(json.data.order);
+        setSelectedOrderDetails({
+          ...json.data.order,
+          paymentMethod: json.data.order?.paymentMethod || 'Razorpay (UPI)',
+        });
       }
     } catch (err) {
       console.error('Order detail fetch failed:', err);
@@ -1304,132 +1324,296 @@ useEffect(() => {
     }
   };
 
-  const handlePlaceOrder = async () => {
-  if (!token) return;
-
-  if (!selectedAddressId) {
-    Alert.alert(
-      'Delivery Address Required',
-      'Please select a delivery address before placing your order.'
-    );
-    return;
-  }
-
-  try {
-    // Step 1: Create the order and Razorpay order on the backend
-    const response = await fetch(`${API_BASE_URL}/orders`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        addressId: selectedAddressId,
-      }),
+  const loadRazorpayWebScript = (): Promise<boolean> => {
+    return new Promise((resolve) => {
+      if (typeof window === 'undefined') {
+        resolve(false);
+        return;
+      }
+      if ((window as any).Razorpay) {
+        resolve(true);
+        return;
+      }
+      const existingScript = document.querySelector(
+        'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
+      );
+      if (existingScript) {
+        existingScript.addEventListener('load', () => resolve(true));
+        existingScript.addEventListener('error', () => resolve(false));
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
     });
+  };
 
-    const json = await response.json();
+  const handlePlaceOrder = async () => {
+    if (!token) return;
 
-    if (!response.ok) {
+    if (!selectedAddressId) {
       Alert.alert(
-        'Checkout Failed',
-        json.message || 'Failed to create order.'
+        'Delivery Address Required',
+        'Please select a delivery address before placing your order.'
       );
       return;
     }
 
-    // Step 2: Get Razorpay order details from backend
-    const razorpayOrderId =
-      json.data?.payment?.razorpayOrderId ||
-      json.data?.razorpayOrderId;
-
-    const amount =
-      json.data?.payment?.amount ||
-      json.data?.order?.totalAmount ||
-      json.data?.order?.total ||
-      cartTotals.total;
-
-    if (!razorpayOrderId) {
+    if (!selectedPaymentMethod) {
       Alert.alert(
-        'Payment Error',
-        'Razorpay order ID was not received from the server.'
+        'Payment Method Required',
+        'Please select a payment method (Razorpay or Cash on Delivery) to proceed.'
       );
       return;
     }
 
-    // Step 3: Open Razorpay checkout
-    const options = {
-      description: 'KisanKart Agriculture Order',
-      image: 'https://i.imgur.com/3g7nmJC.png',
-      currency: 'INR',
-      key: 'rzp_test_TPwn3pNGAEgMkL',
-      amount: Math.round(Number(amount) * 100),
-      name: 'KisanKart',
-      order_id: razorpayOrderId,
-      prefill: {
-        email: '',
-        contact: '',
-        name: '',
-      },
-      theme: {
-        color: '#2E7D32',
-      },
-    };
+    // ==========================================
+    // CASH ON DELIVERY (COD) FLOW
+    // ==========================================
+    if (selectedPaymentMethod === 'COD') {
+      try {
+        setIsPlacingOrder(true);
+        const response = await fetch(`${API_BASE_URL}/orders`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            addressId: selectedAddressId,
+            paymentMethod: 'COD',
+          }),
+        });
 
-    const paymentData = await RazorpayCheckout.open(options);
+        const json = await response.json();
 
-    console.log('RAZORPAY SUCCESS:', paymentData);
+        if (!response.ok) {
+          Alert.alert(
+            'Order Placement Failed',
+            json.message || 'Failed to place Cash on Delivery order.'
+          );
+          return;
+        }
 
-    // Step 4: Verify payment on backend
-    const verifyResponse = await fetch(
-      `${API_BASE_URL}/payments/verify`,
-      {
+        const createdOrder = json.data?.order;
+        const confirmedOrder = {
+          ...createdOrder,
+          id: createdOrder?.id || (orders.length > 0 ? orders[0]?.id : 1),
+          orderNumber: createdOrder?.id ? `KK${String(createdOrder.id).padStart(8, '0')}` : undefined,
+          status: 'CONFIRMED',
+          paymentStatus: 'PENDING',
+          paymentMethod: 'Cash on Delivery',
+          totalAmount: createdOrder?.totalAmount || cartTotals.total,
+          createdAt: createdOrder?.createdAt || new Date().toISOString(),
+          address: addresses.find((a) => a.id === selectedAddressId),
+          items: createdOrder?.items || cartItems,
+          payments: [
+            {
+              status: 'PENDING',
+              method: 'Cash on Delivery',
+              razorpayOrderId: json.data?.payment?.razorpayOrderId,
+            },
+          ],
+        };
+
+        setLastPlacedOrder(confirmedOrder);
+        await fetchOrders();
+        await fetchCart();
+        setSelectedPaymentMethod(null);
+        setActiveScreen('confirmation');
+      } catch (error: any) {
+        console.error('Cash on Delivery Order Error:', error);
+        Alert.alert(
+          'Order Placement Failed',
+          error?.message || 'Could not place Cash on Delivery order.'
+        );
+      } finally {
+        setIsPlacingOrder(false);
+      }
+      return;
+    }
+
+    // ==========================================
+    // RAZORPAY ONLINE PAYMENT FLOW
+    // ==========================================
+    try {
+      setIsPlacingOrder(true);
+      // Step 1: Create the order and Razorpay order on the backend
+      const response = await fetch(`${API_BASE_URL}/orders`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
         },
         body: JSON.stringify({
-          razorpay_order_id: paymentData.razorpay_order_id,
-          razorpay_payment_id: paymentData.razorpay_payment_id,
-          razorpay_signature: paymentData.razorpay_signature,
+          addressId: selectedAddressId,
+          paymentMethod: 'RAZORPAY',
         }),
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        Alert.alert(
+          'Checkout Failed',
+          json.message || 'Failed to create order.'
+        );
+        return;
       }
-    );
 
-    const verifyJson = await verifyResponse.json();
+      // Step 2: Get Razorpay order details from backend
+      const razorpayOrderId =
+        json.data?.payment?.razorpayOrderId ||
+        json.data?.razorpayOrderId;
 
-    if (verifyResponse.ok) {
-      const createdOrder = json.data?.order;
-      const confirmedOrder = {
-        ...createdOrder,
-        id: createdOrder?.id || (orders.length > 0 ? orders[0].id : 1),
-        orderNumber: createdOrder?.id ? `KK${String(createdOrder.id).padStart(8, '0')}` : undefined,
-        status: 'CONFIRMED',
-        paymentStatus: 'PAID',
-        paymentMethod: 'Razorpay (UPI)',
-        totalAmount: createdOrder?.totalAmount || amount,
-        createdAt: createdOrder?.createdAt || new Date().toISOString(),
+      const amount =
+        json.data?.payment?.amount ||
+        json.data?.order?.totalAmount ||
+        json.data?.order?.total ||
+        cartTotals.total;
+
+      if (!razorpayOrderId) {
+        Alert.alert(
+          'Payment Error',
+          'Razorpay order ID was not received from the server.'
+        );
+        return;
+      }
+
+      // Step 3: Open Razorpay checkout modal
+      const options = {
+        description: 'KisanKart Agriculture Order',
+        image: 'https://i.imgur.com/3g7nmJC.png',
+        currency: 'INR',
+        key: 'rzp_test_TPwn3pNGAEgMkL',
+        amount: Math.round(Number(amount) * 100),
+        name: 'KisanKart',
+        order_id: razorpayOrderId,
+        prefill: {
+          email: userProfile?.email || '',
+          contact: userProfile?.farmerProfile?.phoneNumber || '',
+          name: userProfile?.farmerProfile?.name || '',
+        },
+        theme: {
+          color: '#2E7D32',
+        },
       };
-      setLastPlacedOrder(confirmedOrder);
-      fetchOrders();
-      fetchCart();
-      setActiveScreen('confirmation');
-    } else {
-      Alert.alert(
-        'Payment Verification Failed',
-        verifyJson.message || 'Payment could not be verified.'
-      );
-    }
-  } catch (error: any) {
-    console.error('Razorpay Payment Error:', error);
 
-    Alert.alert(
-      'Payment Cancelled',
-      error?.description || 'Payment was cancelled or failed.'
-    );
-  }
-};
+      let paymentData: {
+        razorpay_order_id: string;
+        razorpay_payment_id: string;
+        razorpay_signature: string;
+      };
+
+      if (Platform.OS === 'web') {
+        const isLoaded = await loadRazorpayWebScript();
+        if (!isLoaded || typeof (window as any).Razorpay !== 'function') {
+          Alert.alert(
+            'Payment Error',
+            'Razorpay Checkout SDK failed to load. Please check your internet connection.'
+          );
+          return;
+        }
+
+        paymentData = await new Promise((resolve, reject) => {
+          const webOptions = {
+            ...options,
+            handler: function (resp: any) {
+              resolve({
+                razorpay_order_id: resp.razorpay_order_id,
+                razorpay_payment_id: resp.razorpay_payment_id,
+                razorpay_signature: resp.razorpay_signature,
+              });
+            },
+            modal: {
+              ondismiss: function () {
+                reject({ description: 'Payment modal closed by user.' });
+              },
+            },
+          };
+
+          try {
+            const rzp = new (window as any).Razorpay(webOptions);
+            rzp.on('payment.failed', function (resp: any) {
+              reject({
+                description: resp.error?.description || resp.error?.reason || 'Payment failed.',
+              });
+            });
+            rzp.open();
+          } catch (err: any) {
+            reject({ description: err?.message || 'Failed to initialize Razorpay checkout.' });
+          }
+        });
+      } else {
+        paymentData = await RazorpayCheckout.open(options);
+      }
+
+      console.log('RAZORPAY SUCCESS:', paymentData);
+
+      // Step 4: Verify payment on backend
+      const verifyResponse = await fetch(
+        `${API_BASE_URL}/payments/verify`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            razorpay_order_id: paymentData.razorpay_order_id,
+            razorpay_payment_id: paymentData.razorpay_payment_id,
+            razorpay_signature: paymentData.razorpay_signature,
+          }),
+        }
+      );
+
+      const verifyJson = await verifyResponse.json();
+
+      if (verifyResponse.ok) {
+        const createdOrder = json.data?.order;
+        const confirmedOrder = {
+          ...createdOrder,
+          id: createdOrder?.id || (orders.length > 0 ? orders[0]?.id : 1),
+          orderNumber: createdOrder?.id ? `KK${String(createdOrder.id).padStart(8, '0')}` : undefined,
+          status: 'CONFIRMED',
+          paymentStatus: 'PAID',
+          paymentMethod: 'Razorpay (UPI)',
+          totalAmount: createdOrder?.totalAmount || amount,
+          createdAt: createdOrder?.createdAt || new Date().toISOString(),
+          address: addresses.find((a) => a.id === selectedAddressId),
+          items: createdOrder?.items || cartItems,
+          payments: [
+            {
+              status: 'PAID',
+              method: 'Razorpay (UPI)',
+              ...(verifyJson.data?.payment || {}),
+            },
+          ],
+        };
+        setLastPlacedOrder(confirmedOrder);
+        await fetchOrders();
+        await fetchCart();
+        setSelectedPaymentMethod(null);
+        setActiveScreen('confirmation');
+      } else {
+        Alert.alert(
+          'Payment Verification Failed',
+          verifyJson.message || 'Payment could not be verified.'
+        );
+      }
+    } catch (error: any) {
+      console.error('Razorpay Payment Error:', error);
+      Alert.alert(
+        'Payment Cancelled',
+        error?.description || 'Payment was cancelled or failed.'
+      );
+    } finally {
+      setIsPlacingOrder(false);
+    }
+  };
   const handleLogout = async () => {
     await AsyncStorage.multiRemove(['kisankart_token', 'kisankart_user']);
     setToken(null);
@@ -3714,6 +3898,120 @@ const popularProducts = products
                           );
                         })()}
 
+                        {/* Choose Payment Method */}
+                        <View style={{ marginBottom: 20 }}>
+                          <Text style={{ fontSize: 16, fontWeight: '700', color: '#1b4332', marginBottom: 12 }}>
+                            Choose Payment Method
+                          </Text>
+
+                          {/* Option 1: Razorpay */}
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={() => setSelectedPaymentMethod('RAZORPAY')}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              padding: 14,
+                              borderRadius: 12,
+                              borderWidth: 2,
+                              borderColor: selectedPaymentMethod === 'RAZORPAY' ? '#2d6a4f' : '#e5e7eb',
+                              backgroundColor: selectedPaymentMethod === 'RAZORPAY' ? '#f0fdf4' : '#ffffff',
+                              marginBottom: 10,
+                            }}
+                          >
+                            <View
+                              style={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: 11,
+                                borderWidth: 2,
+                                borderColor: selectedPaymentMethod === 'RAZORPAY' ? '#2d6a4f' : '#9ca3af',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                marginRight: 14,
+                              }}
+                            >
+                              {selectedPaymentMethod === 'RAZORPAY' && (
+                                <View
+                                  style={{
+                                    width: 12,
+                                    height: 12,
+                                    borderRadius: 6,
+                                    backgroundColor: '#2d6a4f',
+                                  }}
+                                />
+                              )}
+                            </View>
+
+                            <View style={{ flex: 1 }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                                <Text style={{ fontSize: 15, fontWeight: '700', color: '#111827' }}>
+                                  Razorpay
+                                </Text>
+                                <View style={{ backgroundColor: '#e0f2fe', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}>
+                                  <Text style={{ fontSize: 11, color: '#0369a1', fontWeight: '600' }}>Instant Online</Text>
+                                </View>
+                              </View>
+                              <Text style={{ fontSize: 13, color: '#4b5563', marginTop: 3 }}>
+                                UPI • Cards • Net Banking
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+
+                          {/* Option 2: Cash on Delivery */}
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={() => setSelectedPaymentMethod('COD')}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              padding: 14,
+                              borderRadius: 12,
+                              borderWidth: 2,
+                              borderColor: selectedPaymentMethod === 'COD' ? '#2d6a4f' : '#e5e7eb',
+                              backgroundColor: selectedPaymentMethod === 'COD' ? '#f0fdf4' : '#ffffff',
+                            }}
+                          >
+                            <View
+                              style={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: 11,
+                                borderWidth: 2,
+                                borderColor: selectedPaymentMethod === 'COD' ? '#2d6a4f' : '#9ca3af',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                marginRight: 14,
+                              }}
+                            >
+                              {selectedPaymentMethod === 'COD' && (
+                                <View
+                                  style={{
+                                    width: 12,
+                                    height: 12,
+                                    borderRadius: 6,
+                                    backgroundColor: '#2d6a4f',
+                                  }}
+                                />
+                              )}
+                            </View>
+
+                            <View style={{ flex: 1 }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                                <Text style={{ fontSize: 15, fontWeight: '700', color: '#111827' }}>
+                                  Cash on Delivery
+                                </Text>
+                                <View style={{ backgroundColor: '#fef3c7', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}>
+                                  <Text style={{ fontSize: 11, color: '#b45309', fontWeight: '600' }}>Pay at Doorstep</Text>
+                                </View>
+                              </View>
+                              <Text style={{ fontSize: 13, color: '#4b5563', marginTop: 3 }}>
+                                Pay when your order is delivered
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        </View>
+
                         <Text style={styles.detailSectionTitle}>Order Items ({cartItems.length})</Text>
                         {cartItems.map((item) => (
                           <View key={item.id} style={styles.checkoutItemRow}>
@@ -3734,29 +4032,49 @@ const popularProducts = products
                         <View style={styles.totalRow}><Text style={styles.totalLabel}>Invoice Subtotal</Text><Text style={styles.totalVal}>₹{cartTotals.total}</Text></View>
                         <View style={styles.totalRow}><Text style={styles.totalLabel}>Delivery Charge</Text><Text style={[styles.totalVal, { color: '#2d6a4f' }]}>FREE</Text></View>
                         <View style={[styles.totalRow, { borderTopWidth: 1, borderColor: '#e5e7eb', paddingTop: 10, marginTop: 10 }]}><Text style={[styles.totalLabel, { fontWeight: 'bold', color: '#111827' }]}>Amount Payable</Text><Text style={[styles.totalVal, { fontWeight: 'bold', color: '#2d6a4f', fontSize: 16 }]}>₹{cartTotals.total}</Text></View>
-                        <Text style={{ color: '#6b7280', fontSize: 11, textAlign: 'center', marginTop: 12 }}>Method: Razorpay Secure Payment</Text>
+                        
+                        <View style={{ marginTop: 12, padding: 10, backgroundColor: selectedPaymentMethod ? '#f8fafc' : '#fffbeb', borderRadius: 8, borderWidth: 1, borderColor: selectedPaymentMethod ? '#e2e8f0' : '#fde68a' }}>
+                          <Text style={{ color: selectedPaymentMethod ? '#334155' : '#92400e', fontSize: 12, textAlign: 'center', fontWeight: '500' }}>
+                            {selectedPaymentMethod === 'RAZORPAY' && '💳 Selected: Razorpay (UPI • Cards • Net Banking)'}
+                            {selectedPaymentMethod === 'COD' && '💵 Selected: Cash on Delivery (Pay at Doorstep)'}
+                            {!selectedPaymentMethod && '⚠️ Please choose a payment method'}
+                          </Text>
+                        </View>
                         
                         <TouchableOpacity 
-                          style={[styles.submitBtn, { marginTop: 20 }]} 
+                          style={[
+                            styles.submitBtn, 
+                            { marginTop: 16 },
+                            (!selectedPaymentMethod || isPlacingOrder) && { backgroundColor: '#9ca3af' }
+                          ]} 
                           onPress={handlePlaceOrder}
-                          disabled={!selectedAddressId}
+                          disabled={!selectedAddressId || isPlacingOrder}
                         >
-                          <Text style={styles.submitBtnText}>Pay ₹{cartTotals.total.toLocaleString('en-IN')} 🚜</Text>
+                          <Text style={styles.submitBtnText}>
+                            {isPlacingOrder 
+                              ? 'Processing Order...'
+                              : selectedPaymentMethod === 'COD'
+                                ? `Place Order (Cash on Delivery) 📦`
+                                : selectedPaymentMethod === 'RAZORPAY'
+                                  ? `Pay ₹${cartTotals.total.toLocaleString('en-IN')} with Razorpay 🔒`
+                                  : 'Select a Payment Method'
+                            }
+                          </Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
                           style={[styles.toggleBtn, { marginTop: 10 }]}
-                              onPress={() => setCheckoutStep('address')}
-                            >
-                              <Text
-                                style={[
-                                  styles.toggleBtnText,
-                                  { color: '#4b5563', fontSize: 12 },
-                                ]}
-                              >
-                                Back to Address
-                              </Text>
-                            </TouchableOpacity>
+                          onPress={() => setCheckoutStep('address')}
+                        >
+                          <Text
+                            style={[
+                              styles.toggleBtnText,
+                              { color: '#4b5563', fontSize: 12 },
+                            ]}
+                          >
+                            Back to Address
+                          </Text>
+                        </TouchableOpacity>
                       </View>
                     </View>
                   )}
@@ -3789,6 +4107,7 @@ const popularProducts = products
                   });
 
               const paymentMethodDisplay = currentOrder?.paymentMethod || 'Razorpay (UPI)';
+              const isCodOrder = paymentMethodDisplay.toLowerCase().includes('cash on delivery') || currentOrder?.paymentStatus === 'PENDING';
               
               const rawAmount = currentOrder?.totalAmount ?? cartTotals.total ?? 0;
               const formattedAmount = `₹${Number(rawAmount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -3836,11 +4155,11 @@ const popularProducts = products
 
                         {/* 3. Success Message */}
                         <Text style={styles.paymentSuccessTitle}>
-                          Payment Successful!
+                          {isCodOrder ? 'Order Placed Successfully!' : 'Payment Successful!'}
                         </Text>
 
                         <Text style={styles.paymentSuccessSubtitle}>
-                          Your order has been placed successfully.
+                          {isCodOrder ? 'Your order has been placed with Cash on Delivery.' : 'Your order has been placed successfully.'}
                         </Text>
 
                         <Text style={styles.paymentSuccessShipping}>
@@ -3887,6 +4206,19 @@ const popularProducts = products
                           </Text>
                         </View>
 
+                        {/* Payment Status */}
+                        <View style={styles.successDetailRow}>
+                          <Text style={styles.successDetailLabel}>
+                            Payment Status
+                          </Text>
+                          <View style={[styles.orderPlacedBadge, isCodOrder ? { backgroundColor: '#fffbeb', borderColor: '#fef3c7' } : { backgroundColor: '#f0fdf4', borderColor: '#bbf7d0' }]}>
+                            <View style={[styles.orderPlacedDot, isCodOrder ? { backgroundColor: '#d97706' } : { backgroundColor: '#16a34a' }]} />
+                            <Text style={[styles.orderPlacedText, isCodOrder ? { color: '#b45309' } : { color: '#15803d' }]}>
+                              {isCodOrder ? 'Payment Pending / Pay on Delivery' : 'Paid'}
+                            </Text>
+                          </View>
+                        </View>
+
                         {/* Total Amount */}
                         <View style={styles.successDetailRow}>
                           <Text style={styles.successDetailLabel}>
@@ -3905,7 +4237,7 @@ const popularProducts = products
                           <View style={styles.orderPlacedBadge}>
                             <View style={styles.orderPlacedDot} />
                             <Text style={styles.orderPlacedText}>
-                              {currentOrder?.status ? `Order ${currentOrder.status.charAt(0).toUpperCase() + currentOrder.status.slice(1).toLowerCase()}` : 'Order Placed'}
+                              Order Confirmed
                             </Text>
                           </View>
                         </View>
@@ -4015,9 +4347,18 @@ const popularProducts = products
                         Items: {order.items.map(i => `${i.product?.name} (x${i.quantity})`).join(', ')}
                       </Text>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
-                        <Text style={{ color: '#2d6a4f', fontWeight: 'bold', fontSize: 14 }}>Total paid: ₹{order.totalAmount}</Text>
-                        <View style={styles.statusPill}>
-                          <Text style={{ color: '#ffffff', fontSize: 11, fontWeight: 'bold' }}>{order.status}</Text>
+                        <Text style={{ color: '#2d6a4f', fontWeight: 'bold', fontSize: 14 }}>
+                          {order.paymentStatus === 'PAID' ? 'Total paid: ' : 'Total: '}₹{order.totalAmount}
+                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                          <View style={{ backgroundColor: order.paymentMethod?.toLowerCase().includes('cash') ? '#fef3c7' : '#e0f2fe', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginRight: 6 }}>
+                            <Text style={{ color: order.paymentMethod?.toLowerCase().includes('cash') ? '#b45309' : '#0369a1', fontSize: 10, fontWeight: 'bold' }}>
+                              {order.paymentMethod?.toLowerCase().includes('cash') ? 'COD' : 'ONLINE'}
+                            </Text>
+                          </View>
+                          <View style={styles.statusPill}>
+                            <Text style={{ color: '#ffffff', fontSize: 11, fontWeight: 'bold' }}>{order.status}</Text>
+                          </View>
                         </View>
                       </View>
                     </TouchableOpacity>
@@ -4088,8 +4429,9 @@ const popularProducts = products
                     ))}
 
                     <View style={[styles.totalsCard, { marginTop: 20 }]}>
-                      <View style={styles.totalRow}><Text style={styles.totalLabel}>Paid Amount</Text><Text style={styles.totalVal}>₹{selectedOrderDetails.totalAmount}</Text></View>
-                      <View style={styles.totalRow}><Text style={styles.totalLabel}>Invoice Status</Text><Text style={[styles.totalVal, { color: '#2d6a4f' }]}>{selectedOrderDetails.paymentStatus}</Text></View>
+                      <View style={styles.totalRow}><Text style={styles.totalLabel}>Total Amount</Text><Text style={styles.totalVal}>₹{selectedOrderDetails.totalAmount}</Text></View>
+                      <View style={styles.totalRow}><Text style={styles.totalLabel}>Payment Method</Text><Text style={styles.totalVal}>{selectedOrderDetails.paymentMethod || 'Razorpay (UPI)'}</Text></View>
+                      <View style={styles.totalRow}><Text style={styles.totalLabel}>Payment Status</Text><Text style={[styles.totalVal, { color: selectedOrderDetails.paymentStatus === 'PAID' ? '#2d6a4f' : '#d97706', fontWeight: 'bold' }]}>{selectedOrderDetails.paymentStatus === 'PAID' ? 'Paid' : 'Payment Pending / Pay on Delivery'}</Text></View>
                     </View>
                   </ScrollView>
                 )}

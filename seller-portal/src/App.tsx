@@ -1752,7 +1752,7 @@ function App() {
             <h2 style={{ fontSize: '1.25rem', marginBottom: '1.5rem' }}>Customer Orders</h2>
             <div className="glass-card">
               <div className="table-container">
-                <table>
+                <table style={{ minWidth: '980px' }}>
                   <thead>
                     <tr>
                       <th>Order ID</th>
@@ -1760,57 +1760,77 @@ function App() {
                       <th>Customer Details</th>
                       <th>Ordered Items</th>
                       <th>Total Amount</th>
+                      <th>Payment Method</th>
+                      <th>Payment Status</th>
                       <th>Current Status</th>
                       <th>Update Status</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {orders.map(order => (
-                      <tr key={order.id}>
-                        <td style={{ fontWeight: 500 }}>Order #{order.id}</td>
-                        <td>{new Date(order.createdAt).toLocaleDateString()}</td>
-                        <td>
-                          <div><strong>Name:</strong> {order.user?.farmerProfile?.name}</div>
-                          <div><strong>Phone:</strong> {order.user?.farmerProfile?.phoneNumber}</div>
-                          <div>
-                            <strong>Address:</strong> {order.user?.addresses?.[0] 
-                              ? `${order.user.addresses[0].street}, ${order.user.addresses[0].city}` 
-                              : 'Default Profile Address'}
-                          </div>
-                        </td>
-                        <td>
-                          {order.items.map((item: any) => (
-                            <div key={item.id} style={{ fontSize: '0.85rem' }}>
-                              - {item.product.name} (x{item.quantity})
+                    {orders.map(order => {
+                      const paymentMethod = order.paymentMethod || (order.payments?.some((p: any) => p.razorpayOrderId?.startsWith('cod_')) ? 'Cash on Delivery' : 'Razorpay (UPI)');
+                      const paymentStatus = order.paymentStatus || order.payments?.[0]?.status || (paymentMethod === 'Cash on Delivery' ? 'PENDING' : 'PAID');
+                      const isPaid = paymentStatus === 'PAID';
+                      const isCod = paymentMethod.toLowerCase().includes('cash');
+
+                      return (
+                        <tr key={order.id}>
+                          <td style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>Order #{order.id}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{new Date(order.createdAt).toLocaleDateString()}</td>
+                          <td>
+                            <div><strong>Name:</strong> {order.user?.farmerProfile?.name || 'N/A'}</div>
+                            <div><strong>Phone:</strong> {order.user?.farmerProfile?.phoneNumber || 'N/A'}</div>
+                            <div>
+                              <strong>Address:</strong> {order.user?.addresses?.[0] 
+                                ? `${order.user.addresses[0].street}, ${order.user.addresses[0].city}` 
+                                : 'Default Profile Address'}
                             </div>
-                          ))}
-                        </td>
-                        <td style={{ fontWeight: 'bold', color: 'var(--primary-accent)' }}>
-                          ₹{order.items.reduce((sum: number, item: any) => sum + (item.priceAtPurchase * item.quantity), 0)}
-                        </td>
-                        <td>
-                          <span className="badge badge-success">{order.status}</span>
-                        </td>
-                        <td>
-                          <select 
-                            className="form-control" 
-                            style={{ padding: '0.25rem 0.5rem', width: '130px', fontSize: '0.85rem' }}
-                            value={order.status}
-                            onChange={(e) => handleUpdateStatus(order.id, e.target.value)}
-                          >
-                            <option value="PENDING">PENDING</option>
-                            <option value="CONFIRMED">CONFIRMED</option>
-                            <option value="PROCESSING">PROCESSING</option>
-                            <option value="SHIPPED">SHIPPED</option>
-                            <option value="DELIVERED">DELIVERED</option>
-                            <option value="CANCELLED">CANCELLED</option>
-                          </select>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td>
+                            {order.items.map((item: any) => (
+                              <div key={item.id} style={{ fontSize: '0.85rem' }}>
+                                - {item.product.name} (x{item.quantity})
+                              </div>
+                            ))}
+                          </td>
+                          <td style={{ fontWeight: 'bold', color: 'var(--primary-accent)', whiteSpace: 'nowrap' }}>
+                            ₹{order.items.reduce((sum: number, item: any) => sum + (item.priceAtPurchase * item.quantity), 0)}
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontWeight: 500 }}>
+                              <span style={{ fontSize: '1rem' }}>{isCod ? '💵' : '💳'}</span>
+                              <span>{paymentMethod}</span>
+                            </span>
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <span className={`badge ${isPaid ? 'badge-success' : paymentStatus === 'PENDING' ? 'badge-warning' : 'badge-danger'}`}>
+                              {paymentStatus}
+                            </span>
+                          </td>
+                          <td>
+                            <span className="badge badge-success">{order.status}</span>
+                          </td>
+                          <td>
+                            <select 
+                              className="form-control" 
+                              style={{ padding: '0.25rem 0.5rem', width: '130px', fontSize: '0.85rem' }}
+                              value={order.status}
+                              onChange={(e) => handleUpdateStatus(order.id, e.target.value)}
+                            >
+                              <option value="PENDING">PENDING</option>
+                              <option value="CONFIRMED">CONFIRMED</option>
+                              <option value="PROCESSING">PROCESSING</option>
+                              <option value="SHIPPED">SHIPPED</option>
+                              <option value="DELIVERED">DELIVERED</option>
+                              <option value="CANCELLED">CANCELLED</option>
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })}
                     {orders.length === 0 && (
                       <tr>
-                        <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+                        <td colSpan={9} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
                           No customer orders recorded for your products.
                         </td>
                       </tr>
