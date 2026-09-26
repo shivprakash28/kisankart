@@ -156,9 +156,9 @@ export const computeSellerSalesAnalytics = async (
         WHEN SUM(oi.quantity) > 0 THEN (SUM(oi.quantity * oi."priceAtPurchase") / SUM(oi.quantity))::float
         ELSE 0::float 
       END as "avgPrice"
-    FROM "OrderItem" oi
-    JOIN "Product" p ON oi."productId" = p.id
-    JOIN "Order" o ON oi."orderId" = o.id
+    FROM public."OrderItem" oi
+    JOIN public."Product" p ON oi."productId" = p.id
+    JOIN public."Order" o ON oi."orderId" = o.id
     WHERE p."sellerId" = ${sellerId}
       AND o."createdAt" >= ${startDate}
       AND o."createdAt" <= ${endDate}
@@ -178,9 +178,9 @@ export const computeSellerSalesAnalytics = async (
       COUNT(DISTINCT o.id)::int as "totalOrders",
       COALESCE(SUM(oi.quantity), 0)::int as "totalUnitsSold",
       COUNT(DISTINCT p.id)::int as "totalProductsSold"
-    FROM "OrderItem" oi
-    JOIN "Product" p ON oi."productId" = p.id
-    JOIN "Order" o ON oi."orderId" = o.id
+    FROM public."OrderItem" oi
+    JOIN public."Product" p ON oi."productId" = p.id
+    JOIN public."Order" o ON oi."orderId" = o.id
     WHERE p."sellerId" = ${sellerId}
       AND o."createdAt" >= ${startDate}
       AND o."createdAt" <= ${endDate}
@@ -189,9 +189,9 @@ export const computeSellerSalesAnalytics = async (
 
   const procRes = await prisma.$queryRaw<Array<{ processingOrders: number }>>`
     SELECT COUNT(DISTINCT o.id)::int as "processingOrders"
-    FROM "OrderItem" oi
-    JOIN "Product" p ON oi."productId" = p.id
-    JOIN "Order" o ON oi."orderId" = o.id
+    FROM public."OrderItem" oi
+    JOIN public."Product" p ON oi."productId" = p.id
+    JOIN public."Order" o ON oi."orderId" = o.id
     WHERE p."sellerId" = ${sellerId}
       AND o."createdAt" >= ${startDate}
       AND o."createdAt" <= ${endDate}
@@ -209,9 +209,9 @@ export const computeSellerSalesAnalytics = async (
       COALESCE(SUM(oi.quantity * oi."priceAtPurchase"), 0)::float as "revenue",
       COUNT(DISTINCT o.id)::int as "orderCount",
       COALESCE(SUM(oi.quantity), 0)::int as "unitsSold"
-    FROM "OrderItem" oi
-    JOIN "Product" p ON oi."productId" = p.id
-    JOIN "Order" o ON oi."orderId" = o.id
+    FROM public."OrderItem" oi
+    JOIN public."Product" p ON oi."productId" = p.id
+    JOIN public."Order" o ON oi."orderId" = o.id
     WHERE p."sellerId" = ${sellerId}
       AND o."createdAt" >= ${startDate}
       AND o."createdAt" <= ${endDate}
@@ -541,9 +541,9 @@ export const getSellerProducts = async (req: Request, res: Response): Promise<vo
     // Compute stockSold for each product owned by this seller from non-cancelled orders
     const soldAggregates = await prisma.$queryRaw<Array<{ productId: number; stockSold: number }>>`
       SELECT oi."productId", COALESCE(SUM(oi.quantity), 0)::int as "stockSold"
-      FROM "OrderItem" oi
-      JOIN "Order" o ON oi."orderId" = o.id
-      JOIN "Product" p ON oi."productId" = p.id
+      FROM public."OrderItem" oi
+      JOIN public."Order" o ON oi."orderId" = o.id
+      JOIN public."Product" p ON oi."productId" = p.id
       WHERE p."sellerId" = ${seller.id}
         AND o.status != 'CANCELLED'
       GROUP BY oi."productId";
@@ -607,8 +607,8 @@ export const getSellerProductStock = async (req: Request, res: Response): Promis
     // Calculate Stock Sold: total quantity in non-cancelled orders for this product
     const soldResult = await prisma.$queryRaw<Array<{ stockSold: number }>>`
       SELECT COALESCE(SUM(oi.quantity), 0)::int as "stockSold"
-      FROM "OrderItem" oi
-      JOIN "Order" o ON oi."orderId" = o.id
+      FROM public."OrderItem" oi
+      JOIN public."Order" o ON oi."orderId" = o.id
       WHERE oi."productId" = ${id}
         AND o.status != 'CANCELLED';
     `;
