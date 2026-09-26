@@ -39,7 +39,10 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 app.use('/uploads', express.static(path.join(__dirname, '../../uploads')));
 
-// Routes
+// Root & health check routes
+app.get('/', (req: Request, res: Response) => {
+  res.status(200).json({ status: 'success', message: 'KisanKart REST API is running' });
+});
 app.use('/api', healthRoutes);
 app.use('/api', authRoutes);
 app.use('/api', catalogRoutes);
