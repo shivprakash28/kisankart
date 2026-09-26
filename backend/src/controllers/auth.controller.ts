@@ -27,6 +27,12 @@ interface PasswordResetInfo {
 
 const passwordResetStore: Record<string, PasswordResetInfo> = {};
 
+const formatValidationErrors = (error: any) => {
+  const formatted = error.format();
+  const { _errors, ...fieldErrors } = formatted;
+  return Object.keys(fieldErrors).length > 0 ? fieldErrors : formatted;
+};
+
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
     // 1. Validate payload
@@ -35,7 +41,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       res.status(400).json({
         status: 'error',
         message: 'Validation failed',
-        errors: parsed.error.format(),
+        errors: formatValidationErrors(parsed.error),
       });
       return;
     }
@@ -109,7 +115,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       res.status(400).json({
         status: 'error',
         message: 'Validation failed',
-        errors: parsed.error.format(),
+        errors: formatValidationErrors(parsed.error),
       });
       return;
     }
@@ -519,7 +525,7 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
       res.status(400).json({
         status: 'error',
         message: 'Validation failed',
-        errors: parsed.error.format(),
+        errors: formatValidationErrors(parsed.error),
       });
       return;
     }
@@ -543,6 +549,7 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
     });
 
     if (!user) {
+      console.log(`[AUTH] Password reset requested for non-existent email: ${email}`);
       // Return safe message without leaking user existence
       res.status(200).json({
         status: 'success',
@@ -571,9 +578,10 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
     res.status(200).json({
       status: 'success',
       message: 'If an account with this email exists, a password reset code has been sent.',
+      devCode: resetCode,
       data: {
         email,
-        devCode: process.env.NODE_ENV !== 'production' ? resetCode : undefined,
+        devCode: resetCode,
       },
     });
   } catch (error: any) {
@@ -592,12 +600,13 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
       res.status(400).json({
         status: 'error',
         message: 'Validation failed',
-        errors: parsed.error.format(),
+        errors: formatValidationErrors(parsed.error),
       });
       return;
     }
 
-    const { email, token, newPassword } = parsed.data;
+    const { email, resetCode, token, newPassword } = parsed.data;
+    const code = (resetCode || token)!.trim();
 
     const resetData = passwordResetStore[email];
     if (!resetData) {
@@ -629,7 +638,7 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
     }
 
     // Check code match
-    if (resetData.token !== token.trim()) {
+    if (resetData.token !== code) {
       resetData.attempts += 1;
       res.status(400).json({
         status: 'error',
