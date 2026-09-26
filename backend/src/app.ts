@@ -23,6 +23,7 @@ app.use(cors({
       'http://localhost:8083',
       'http://localhost:5178',
       'https://kisankart-seller.onrender.com',
+      'https://admin-portal-2w91.onrender.com',
     ];
 
     if (!origin || allowedOrigins.includes(origin)) {
