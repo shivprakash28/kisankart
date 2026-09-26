@@ -327,6 +327,13 @@ function App() {
   const [forgotDevCode, setForgotDevCode] = useState<string | null>(null);
   const [forgotCooldown, setForgotCooldown] = useState(0);
 
+  // Registration OTP Verification state
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [otpEmail, setOtpEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpDevCode, setOtpDevCode] = useState<string | null>(null);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+
   useEffect(() => {
     let timer: any;
     if (forgotCooldown > 0) {
@@ -336,6 +343,16 @@ function App() {
     }
     return () => clearInterval(timer);
   }, [forgotCooldown]);
+
+  useEffect(() => {
+    let timer: any;
+    if (otpCooldown > 0) {
+      timer = setInterval(() => {
+        setOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+      }, 1000);
+    }
+    return () => clearInterval(timer);
+  }, [otpCooldown]);
 
   // Fetch initial profile
   useEffect(() => {
@@ -512,13 +529,92 @@ function App() {
         setToken(json.data.token);
         setUserProfile(json.data.user);
       } else {
-        setIsLogin(true);
-        setPassword('');
-        setAuthError('Registration successful! Please login with your new credentials.');
+        const receivedDevOtp = json.devOtp || json.data?.devOtp || null;
+        setOtpEmail(email);
+        setOtpCode('');
+        setOtpDevCode(receivedDevOtp);
+        setOtpCooldown(60);
+        setIsVerifyingOtp(true);
+        setAuthError('Verification OTP sent! Please enter the 6-digit code to activate your account.');
       }
     } catch (err) {
       console.error('Auth request failed:', err);
       setAuthError('Backend connection error: The server is offline.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpCode || otpCode.trim().length !== 6) {
+      setAuthError('Please enter the 6-digit verification code.');
+      return;
+    }
+
+    setAuthError(null);
+    setAuthLoading(true);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: otpEmail.trim(),
+          code: otpCode.trim(),
+        }),
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        setAuthError(json.message || 'Verification failed. Please check the OTP and try again.');
+        setAuthLoading(false);
+        return;
+      }
+
+      setIsVerifyingOtp(false);
+      setIsLogin(true);
+      setEmail(otpEmail);
+      setPassword('');
+      setOtpCode('');
+      setOtpDevCode(null);
+      setAuthError('Email verified successfully! Please sign in with your credentials.');
+    } catch (err) {
+      console.error('Verify OTP error:', err);
+      setAuthError('Backend connection error: server is offline.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpEmail) return;
+    setAuthError(null);
+    setAuthLoading(true);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/resend-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: otpEmail.trim() }),
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        setAuthError(json.message || 'Failed to resend OTP.');
+        setAuthLoading(false);
+        return;
+      }
+
+      const receivedDevOtp = json.devOtp || json.data?.devOtp || null;
+      setOtpDevCode(receivedDevOtp);
+      setOtpCooldown(60);
+      setAuthError('New verification OTP sent! Please check your email or console.');
+    } catch (err) {
+      console.error('Resend OTP error:', err);
+      setAuthError('Backend connection error: server is offline.');
     } finally {
       setAuthLoading(false);
     }
@@ -869,6 +965,8 @@ function App() {
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.25rem' }}>
               {isForgotPassword 
                 ? 'Seller Account Recovery' 
+                : isVerifyingOtp
+                ? 'Seller Email Verification'
                 : (isLogin ? 'Seller Portal Sign In' : 'Register a New Seller Account')}
             </p>
           </div>
@@ -1045,6 +1143,77 @@ function App() {
                 </a>
               </div>
             </div>
+          ) : isVerifyingOtp ? (
+            <div>
+              <form onSubmit={handleVerifyOtpSubmit}>
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.25rem', lineHeight: 1.4, textAlign: 'center' }}>
+                  Please enter the 6-digit verification code sent to <strong>{otpEmail}</strong> to activate your seller account.
+                </p>
+
+                {otpDevCode && (
+                  <div style={{
+                    backgroundColor: 'rgba(52, 211, 153, 0.12)',
+                    border: '1px solid rgba(52, 211, 153, 0.4)',
+                    color: 'var(--text-success)',
+                    padding: '0.6rem 0.8rem',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: '0.85rem',
+                    marginBottom: '1.2rem',
+                    textAlign: 'center'
+                  }}>
+                    💡 Dev Mode OTP: <strong>{otpDevCode}</strong>
+                  </div>
+                )}
+
+                <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+                  <label className="form-label">6-Digit Verification Code</label>
+                  <input 
+                    type="text" 
+                    className="form-control" 
+                    placeholder="e.g. 123456" 
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                    required
+                    autoFocus
+                  />
+                </div>
+
+                <button 
+                  type="submit" 
+                  className="btn btn-primary" 
+                  style={{ width: '100%', justifyContent: 'center', height: '44px' }}
+                  disabled={authLoading}
+                >
+                  {authLoading ? <Loader className="animate-spin" size={18} /> : 'Verify OTP'}
+                </button>
+
+                <div style={{ textAlign: 'center', marginTop: '1rem' }}>
+                  <button
+                    type="button"
+                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '0.82rem', cursor: 'pointer' }}
+                    onClick={handleResendOtp}
+                    disabled={otpCooldown > 0 || authLoading}
+                  >
+                    {otpCooldown > 0 ? `Resend OTP in ${otpCooldown}s` : 'Resend OTP'}
+                  </button>
+                </div>
+              </form>
+
+              <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
+                <a 
+                  href="#" 
+                  style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', textDecoration: 'none' }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setIsVerifyingOtp(false);
+                    setAuthError(null);
+                  }}
+                >
+                  &larr; Back to Registration
+                </a>
+              </div>
+            </div>
           ) : (
             <>
               <form onSubmit={handleAuthSubmit}>
@@ -1177,6 +1346,7 @@ function App() {
                   onClick={(e) => {
                     e.preventDefault();
                     setIsLogin(!isLogin);
+                    setIsVerifyingOtp(false);
                     setAuthError(null);
                   }}
                 >

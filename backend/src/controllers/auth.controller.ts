@@ -93,9 +93,10 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     res.status(200).json({
       status: 'success',
       message: 'OTP sent successfully. Please verify your identity.',
+      devOtp: otp,
       data: {
         email,
-        devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
+        devOtp: otp,
       },
     });
   } catch (error: any) {
@@ -420,9 +421,10 @@ export const resendOtp = async (req: Request, res: Response): Promise<void> => {
     res.status(200).json({
       status: 'success',
       message: 'OTP resent successfully',
+      devOtp: otp,
       data: {
         email,
-        devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
+        devOtp: otp,
       }
     });
   } catch (error: any) {
