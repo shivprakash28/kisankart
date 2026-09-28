@@ -26,3 +26,9 @@ yarn-error.log*
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Production environment files
+**/.env.production
+
+# Uploaded product images
+uploads/
