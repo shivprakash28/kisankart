@@ -12,15 +12,7 @@ import {
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-jwt-secret-kisankart-12345';
 
-interface PasswordResetInfo {
-  token: string;
-  expiresAt: Date;
-  attempts: number;
-  cooldownUntil: Date;
-  userId: number;
-}
 
-const passwordResetStore: Record<string, PasswordResetInfo> = {};
 
 const formatValidationErrors = (error: any) => {
   const formatted = error.format();
@@ -294,7 +286,7 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
       where: { email },
     });
 
-    if (!pending) {
+    if (!pending || pending.passwordHash === 'PASSWORD_RESET') {
       res.status(400).json({
         status: 'error',
         message: 'No verification request found for this email',
@@ -486,7 +478,7 @@ export const resendOtp = async (req: Request, res: Response): Promise<void> => {
       where: { email },
     });
 
-    if (!pending) {
+    if (!pending || pending.passwordHash === 'PASSWORD_RESET') {
       res.status(400).json({
         status: 'error',
         message: 'No registration session found for this email. Please sign up first.',
@@ -655,20 +647,13 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
 
     const { email } = parsed.data;
 
-    // Check rate-limiting cooldown
-    const existingReset = passwordResetStore[email];
-    if (existingReset && new Date() < existingReset.cooldownUntil) {
-      const waitSec = Math.ceil((existingReset.cooldownUntil.getTime() - new Date().getTime()) / 1000);
-      res.status(429).json({
-        status: 'error',
-        message: `Please wait ${waitSec} seconds before requesting another password reset code`,
-      });
-      return;
-    }
-
-    // Lookup user in DB
+    // Lookup user in DB with role profiles to obtain registered phone number
     const user = await prisma.user.findUnique({
       where: { email },
+      include: {
+        farmerProfile: true,
+        sellerProfile: true,
+      },
     });
 
     if (!user) {
@@ -676,39 +661,103 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
       // Return safe message without leaking user existence
       res.status(200).json({
         status: 'success',
-        message: 'If an account with this email exists, a password reset code has been sent.',
+        message: 'If an account with this email exists, a password reset OTP has been sent.',
       });
       return;
     }
 
-    // Generate 6-digit secure numeric code
-    const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes expiration
-    const cooldownUntil = new Date(Date.now() + 60 * 1000); // 60 seconds cooldown
+    const phoneNumber = user.farmerProfile?.phoneNumber || user.sellerProfile?.phoneNumber;
+    if (!phoneNumber) {
+      res.status(400).json({
+        status: 'error',
+        message: 'No registered mobile phone number found for this account. Please contact support.',
+      });
+      return;
+    }
 
-    passwordResetStore[email] = {
-      token: resetCode,
-      expiresAt,
-      attempts: 0,
-      cooldownUntil,
-      userId: user.id,
-    };
+    const cleanPhoneNumber = phoneNumber.replace(/\D/g, '').slice(-10);
+    if (cleanPhoneNumber.length < 10) {
+      res.status(400).json({
+        status: 'error',
+        message: 'Invalid registered phone number format. Please contact support.',
+      });
+      return;
+    }
 
-    console.log(`\n========================================`);
-    console.log(`[DEV ONLY] Password Reset Code for ${email}: ${resetCode}`);
-    console.log(`========================================\n`);
+    // Check rate-limiting cooldown against existing pending reset
+    const existingPending = await prisma.pendingRegistration.findUnique({
+      where: { email },
+    });
+
+    if (existingPending && new Date() < existingPending.resendAvailableAt) {
+      const waitSec = Math.ceil((existingPending.resendAvailableAt.getTime() - Date.now()) / 1000);
+      res.status(429).json({
+        status: 'error',
+        message: `Please wait ${waitSec} seconds before requesting another reset code`,
+      });
+      return;
+    }
+
+    // Send real SMS OTP via Message Central
+    let otpResponse;
+    try {
+      otpResponse = await sendMessageCentralOtp(cleanPhoneNumber);
+    } catch (smsError: any) {
+      console.error('Password Reset OTP Send Error:', smsError.response?.data || smsError.message || smsError);
+      res.status(500).json({
+        status: 'error',
+        message: 'Failed to send verification SMS. Please try again later.',
+      });
+      return;
+    }
+
+    const verificationId = otpResponse?.data?.verificationId;
+    if (!verificationId) {
+      console.error('Message Central did not return verificationId for password reset:', otpResponse);
+      res.status(500).json({
+        status: 'error',
+        message: 'Failed to obtain verification ID from SMS service. Please try again.',
+      });
+      return;
+    }
+
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes expiration
+    const resendAvailableAt = new Date(Date.now() + 60 * 1000); // 60 seconds cooldown
+
+    // Store only the Message Central verificationId and reset state in PendingRegistration
+    await prisma.pendingRegistration.upsert({
+      where: { email },
+      update: {
+        passwordHash: 'PASSWORD_RESET',
+        role: user.role,
+        phoneNumber: cleanPhoneNumber,
+        verificationId,
+        expiresAt,
+        attempts: 0,
+        resendAvailableAt,
+      },
+      create: {
+        email,
+        passwordHash: 'PASSWORD_RESET',
+        role: user.role,
+        phoneNumber: cleanPhoneNumber,
+        verificationId,
+        expiresAt,
+        attempts: 0,
+        resendAvailableAt,
+      },
+    });
 
     res.status(200).json({
       status: 'success',
-      message: 'If an account with this email exists, a password reset code has been sent.',
-      devCode: resetCode,
+      message: 'If an account with this email exists, a password reset OTP has been sent.',
       data: {
         email,
-        devCode: resetCode,
+        verificationId,
       },
     });
   } catch (error: any) {
-    console.error('Forgot Password Error:', error);
+    console.error('Forgot Password Error:', error.message || error);
     res.status(500).json({
       status: 'error',
       message: 'Failed to process password reset request due to server error',
@@ -728,11 +777,26 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const { email, resetCode, token, newPassword } = parsed.data;
-    const code = (resetCode || token)!.trim();
+    const { email, resetCode, token, code, otp, verificationId: reqVerificationId, newPassword } = parsed.data;
+    const otpCode = (resetCode || token || code || otp)!.trim();
 
-    const resetData = passwordResetStore[email];
-    if (!resetData) {
+    const user = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (!user) {
+      res.status(400).json({
+        status: 'error',
+        message: 'No active password reset request found for this email. Please request a new code.',
+      });
+      return;
+    }
+
+    const pending = await prisma.pendingRegistration.findUnique({
+      where: { email },
+    });
+
+    if (!pending || pending.passwordHash !== 'PASSWORD_RESET') {
       res.status(400).json({
         status: 'error',
         message: 'No active password reset request found for this email. Please request a new code.',
@@ -741,8 +805,8 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
     }
 
     // Check expiry
-    if (new Date() > resetData.expiresAt) {
-      delete passwordResetStore[email];
+    if (new Date() > pending.expiresAt) {
+      await prisma.pendingRegistration.delete({ where: { email } }).catch(() => {});
       res.status(400).json({
         status: 'error',
         message: 'Password reset code has expired. Please request a new code.',
@@ -751,8 +815,8 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
     }
 
     // Check attempts limit
-    if (resetData.attempts >= 3) {
-      delete passwordResetStore[email];
+    if (pending.attempts >= 3) {
+      await prisma.pendingRegistration.delete({ where: { email } }).catch(() => {});
       res.status(400).json({
         status: 'error',
         message: 'Too many failed attempts. Please request a new password reset code.',
@@ -760,12 +824,69 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    // Check code match
-    if (resetData.token !== code) {
-      resetData.attempts += 1;
+    // Validate OTP using Message Central
+    const verificationIdToUse = reqVerificationId || pending.verificationId;
+    let validateResult: any;
+    try {
+      validateResult = await validateMessageCentralOtp(verificationIdToUse, otpCode);
+    } catch (err: any) {
+      if (err.response?.data) {
+        validateResult = err.response.data;
+      } else {
+        console.error('Validate Reset OTP Error:', err.message || err);
+        res.status(500).json({
+          status: 'error',
+          message: 'Verification service error. Please try again.',
+        });
+        return;
+      }
+    }
+
+    const responseCode = validateResult?.responseCode;
+    const verificationStatus = validateResult?.data?.verificationStatus || '';
+    const rawMsg = `${validateResult?.message || ''} ${validateResult?.data?.errorMessage || ''}`.toUpperCase();
+
+    const isExpired =
+      responseCode === 705 ||
+      verificationStatus === 'VERIFICATION_EXPIRED' ||
+      rawMsg.includes('EXPIRED');
+
+    if (isExpired) {
+      await prisma.pendingRegistration.delete({ where: { email } }).catch(() => {});
       res.status(400).json({
         status: 'error',
-        message: `Invalid reset code. ${3 - resetData.attempts} attempts remaining.`,
+        message: 'Password reset OTP has expired. Please request a new code.',
+      });
+      return;
+    }
+
+    const isSuccess =
+      verificationStatus === 'VERIFICATION_COMPLETED' ||
+      (responseCode === 200 &&
+       verificationStatus !== 'VERIFICATION_FAILED' &&
+       !rawMsg.includes('FAIL') &&
+       !rawMsg.includes('WRONG') &&
+       !rawMsg.includes('INVALID'));
+
+    if (!isSuccess) {
+      const newAttempts = pending.attempts + 1;
+      if (newAttempts >= 3) {
+        await prisma.pendingRegistration.delete({ where: { email } }).catch(() => {});
+        res.status(400).json({
+          status: 'error',
+          message: 'Too many failed attempts. Please request a new password reset code.',
+        });
+        return;
+      }
+
+      await prisma.pendingRegistration.update({
+        where: { email },
+        data: { attempts: newAttempts },
+      });
+
+      res.status(400).json({
+        status: 'error',
+        message: `Invalid reset code. ${3 - newAttempts} attempts remaining.`,
       });
       return;
     }
@@ -776,23 +897,23 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
 
     // Update password in DB
     await prisma.user.update({
-      where: { id: resetData.userId },
+      where: { id: user.id },
       data: {
         password: hashedPassword,
       },
     });
 
-    // Invalidate token after successful use (single-use guarantee)
-    delete passwordResetStore[email];
-
-    console.log(`[AUTH] Password successfully reset for user ${email}`);
+    // Invalidate reset state after successful reset (prevents OTP reuse)
+    await prisma.pendingRegistration.delete({
+      where: { email },
+    }).catch(() => {});
 
     res.status(200).json({
       status: 'success',
       message: 'Password has been successfully reset. Please sign in with your new password.',
     });
   } catch (error: any) {
-    console.error('Reset Password Error:', error);
+    console.error('Reset Password Error:', error.message || error);
     res.status(500).json({
       status: 'error',
       message: 'Failed to reset password due to server error',

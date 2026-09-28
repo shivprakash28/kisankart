@@ -42,8 +42,11 @@ export const resetPasswordSchema = z.object({
   email: z.string().email('Invalid email address'),
   resetCode: z.string().trim().regex(/^\d{6}$/, 'Reset code must be exactly 6 digits').optional(),
   token: z.string().trim().min(4, 'Reset code or token is required').optional(),
+  code: z.string().trim().min(4, 'Reset code or token is required').optional(),
+  otp: z.string().trim().min(4, 'Reset code or token is required').optional(),
+  verificationId: z.string().optional(),
   newPassword: z.string().min(6, 'Password must be at least 6 characters long'),
-}).refine((data) => !!(data.resetCode || data.token), {
+}).refine((data) => !!(data.resetCode || data.token || data.code || data.otp), {
   message: 'Reset code is required',
   path: ['resetCode'],
 });

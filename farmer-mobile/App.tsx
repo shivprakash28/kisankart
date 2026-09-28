@@ -87,11 +87,7 @@ interface Order {
   payments?: { status: string; method?: string }[];
 }
 
-const API_BASE_URL = Platform.OS === 'android'
-  ? 'http://192.168.29.75:5000/api'
-  : (typeof window !== 'undefined' && window.location && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
-      ? `http://${window.location.hostname}:5000/api`
-      : 'http://localhost:5000/api');
+const API_BASE_URL = 'https://kisankart-woyd.onrender.com/api';
 
 // Web Test/Demo Mode flag:
 // When true on Web, clicking Pay immediately completes the test payment and verifies it on the backend,
@@ -484,7 +480,7 @@ export default function App() {
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [forgotDevCode, setForgotDevCode] = useState<string | null>(null);
+  const [forgotVerificationId, setForgotVerificationId] = useState<string | null>(null);
   const [forgotCooldown, setForgotCooldown] = useState(0);
 
   // Restore the saved login session when the app starts.
@@ -1879,10 +1875,10 @@ useEffect(() => {
         return;
       }
 
-      setForgotDevCode(json.devCode || null);
+      setForgotVerificationId(json.data?.verificationId || json.verificationId || null);
       setForgotCooldown(60);
       setForgotStep('reset');
-      setAuthError('Reset code generated! Please check your code below or backend console.');
+      setAuthError(json.message || 'Verification code sent to your registered mobile number!');
     } catch (err) {
       console.error('Forgot password error:', err);
       setAuthError('Connection error: Could not reach backend server.');
@@ -1915,6 +1911,7 @@ useEffect(() => {
         body: JSON.stringify({
           email: forgotEmail.trim(),
           resetCode: resetCode.trim(),
+          verificationId: forgotVerificationId || undefined,
           newPassword: newPassword,
         }),
       });
@@ -2019,19 +2016,19 @@ useEffect(() => {
               <View style={{ width: '100%' }}>
                 <Text style={styles.authSectionHeader}>Reset Your Password</Text>
                 <Text style={{ fontSize: 13, color: '#4b5563', marginBottom: 16, textAlign: 'center', lineHeight: 18 }}>
-                  {forgotStep === 'request' && 'Enter your registered email address to receive a secure 6-digit password reset code.'}
-                  {forgotStep === 'reset' && 'Enter the 6-digit reset code along with your new password.'}
+                  {forgotStep === 'request' && 'Enter your registered email address to receive a secure SMS verification code.'}
+                  {forgotStep === 'reset' && 'Enter the 6-digit SMS code sent to your registered mobile along with your new password.'}
                   {forgotStep === 'success' && 'Your password has been successfully reset!'}
                 </Text>
 
                 {authError && (
                   <View style={[
                     styles.errorBox, 
-                    (authError.includes('generated') || authError.includes('successful')) ? { borderColor: '#2d6a4f', backgroundColor: '#e9f5ed' } : {}
+                    (authError.includes('sent') || authError.includes('successful') || authError.includes('exists')) ? { borderColor: '#2d6a4f', backgroundColor: '#e9f5ed' } : {}
                   ]}>
                     <Text style={[
                       styles.errorText, 
-                      (authError.includes('generated') || authError.includes('successful')) ? { color: '#2d6a4f' } : {}
+                      (authError.includes('sent') || authError.includes('successful') || authError.includes('exists')) ? { color: '#2d6a4f' } : {}
                     ]}>
                       {authError}
                     </Text>
@@ -2069,13 +2066,6 @@ useEffect(() => {
 
                 {forgotStep === 'reset' && (
                   <>
-                    {forgotDevCode && (
-                      <View style={styles.devCodeHelperBox}>
-                        <Text style={styles.devCodeHelperText}>
-                          💡 Development Code: <Text style={{ fontWeight: 'bold' }}>{forgotDevCode}</Text>
-                        </Text>
-                      </View>
-                    )}
 
                     <View style={styles.inputGroup}>
                       <Text style={styles.inputLabel}>6-Digit Reset Code</Text>
@@ -2329,7 +2319,7 @@ useEffect(() => {
                             setResetCode('');
                             setNewPassword('');
                             setConfirmNewPassword('');
-                            setForgotDevCode(null);
+                            setForgotVerificationId(null);
                             setAuthError(null);
                           }}
                         >
@@ -6266,20 +6256,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  devCodeHelperBox: {
-    backgroundColor: '#ecfdf5',
-    borderWidth: 1,
-    borderColor: '#a7f3d0',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 8,
-    marginBottom: 14,
-  },
-  devCodeHelperText: {
-    color: '#065f46',
-    fontSize: 12,
-    lineHeight: 18,
-  },
+
   passwordContainer: {
     position: 'relative',
     justifyContent: 'center',
