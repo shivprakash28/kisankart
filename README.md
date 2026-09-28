@@ -1,78 +1,113 @@
-# KisanKart — Multi-Vendor Agriculture E-Commerce and Farmer Services
+# KisanKart — Multi-Vendor Agriculture E-Commerce Platform
 
-KisanKart is a comprehensive digital marketplace designed to connect farmers directly with verified sellers of agricultural inputs (seeds, fertilizers, tools, machinery, and crop protection items).
+KisanKart is a multi-vendor agriculture e-commerce platform designed to connect farmers with sellers of agricultural products such as seeds, fertilizers, farming tools, machinery, and crop-related products.
+
+
+The system provides separate interfaces for farmers, sellers, and administrators, with a centralized backend and PostgreSQL database.
 
 ---
 
-## 1. Project Directory Structure
+## 1. Project Overview
 
-The project is structured as a modular workspace containing the backend service and three frontends:
+KisanKart consists of three main applications:
+
+- **Farmer Mobile App** — Browse products, manage cart, place orders, make payments, and track orders.
+- **Seller Portal** — Manage products, inventory, orders, and seller-related operations.
+- **Admin Portal** — Manage users, sellers, products, categories, and administrative operations.
+
+The applications communicate with a centralized Node.js/Express REST API.
+
+---
+
+## 2. Main Features
+
+### Farmer
+
+- Farmer registration and login
+- SMS OTP verification
+- Forgot password with SMS OTP
+- Product browsing
+- Product categories
+- Product search
+- Product details
+- Shopping cart
+- Wishlist
+- Address management
+- Cash on Delivery
+- Razorpay payment integration
+- Order placement
+- Order history
+- Order status tracking
+- User profile management
+
+### Seller
+
+- Seller registration/login
+- Seller dashboard
+- Product management
+- Inventory management
+- Order management
+- Product and sales-related information
+
+### Admin
+
+- Admin authentication
+- User management
+- Seller management
+- Seller verification
+- Product management
+- Category and subcategory management
+- Order management
+- Administrative dashboard and analytics
+
+---
+
+## 3. Technology Stack
+
+| Layer | Technology |
+|---|---|
+| Farmer Mobile App | React Native, Expo, TypeScript |
+| Seller Portal | React.js, TypeScript, Vite |
+| Admin Portal | React.js, TypeScript, Vite |
+| Backend | Node.js, Express.js, TypeScript |
+| ORM | Prisma |
+| Database | PostgreSQL |
+| Production Database | Neon PostgreSQL |
+| Authentication | JWT, bcrypt, Role-Based Access Control |
+| SMS OTP | Message Central |
+| Payment Gateway | Razorpay |
+| API Communication | REST API |
+| Version Control | Git & GitHub |
+
+---
+
+## 4. System Architecture
 
 ```text
-KisanKart/
-├── backend/                  # Node.js + Express + Prisma + PostgreSQL (REST API)
-├── seller-portal/            # React.js + TypeScript + Vite + Vanilla CSS (Web App)
-├── admin-portal/             # React.js + TypeScript + Vite + Vanilla CSS (Web App)
-├── farmer-mobile/            # React Native + TypeScript + Expo (Mobile App)
-└── README.md                 # Project root documentation
-```
-
----
-
-## 2. Technology Stack
-
-* **Farmer Mobile App**: React Native (Expo) & TypeScript
-* **Seller Portal**: React.js & TypeScript (Vite) & Vanilla CSS
-* **Admin Portal**: React.js & TypeScript (Vite) & Vanilla CSS
-* **Backend**: Node.js & Express & TypeScript
-* **Database**: PostgreSQL (Prisma ORM)
-* **Auth**: JWT & Role-Based Access Control (RBAC) & bcrypt
-* **Integrations**: Razorpay (Payment sandbox), AWS S3 (Storage), Firebase FCM (Notifications)
-* **Testing**: Jest & Supertest
-
----
-
-## 3. Database Schema Overview
-
-The database uses PostgreSQL managed via Prisma. The schema includes 19 entities:
-* **Core Users**: `User`, `FarmerProfile`, `SellerProfile`, `SellerVerification`, `Address`
-* **Inventory & Catalog**: `Category`, `Subcategory`, `Product`, `ProductImage`, `Inventory`
-* **Transactions & Shopper Session**: `Cart`, `CartItem`, `Wishlist`, `WishlistItem`, `Order`, `OrderItem`, `Payment`
-* **Social & System**: `Review`, `Notification`
-
----
-
-## 4. Setup and Installation
-
-### Prerequisites
-* Node.js (v18+ recommended)
-* PostgreSQL (Running on port 5432)
-
-### Step 1: Clone and Configure Environment
-Copy `.env.example` to `.env` in `backend/` and modify it with your local credentials.
-
-### Step 2: Database Setup & Migrations
-Navigate to `backend/` and execute:
-```bash
-npm install
-npx prisma migrate dev --name init
-npm run prisma:seed
-```
-
-### Step 3: Run Services
-* **Backend API** (Port 5000):
-  ```bash
-  cd backend && npm run dev
-  ```
-* **Seller Portal** (Port 5173):
-  ```bash
-  cd seller-portal && npm install && npm run dev
-  ```
-* **Admin Portal** (Port 5174):
-  ```bash
-  cd admin-portal && npm install && npm run dev
-  ```
-* **Farmer Mobile**:
-  ```bash
-  cd farmer-mobile && npm install && npm start
-  ```
+                    ┌──────────────────────┐
+                    │      KisanKart       │
+                    │      Platform        │
+                    └──────────┬───────────┘
+                               │
+              ┌────────────────┼────────────────┐
+              │                │                │
+              ▼                ▼                ▼
+       ┌─────────────┐  ┌─────────────┐  ┌─────────────┐
+       │   Farmer    │  │   Seller    │  │    Admin    │
+       │ Mobile App  │  │   Portal    │  │   Portal    │
+       └──────┬──────┘  └──────┬──────┘  └──────┬──────┘
+              │                │                │
+              └────────────────┼────────────────┘
+                               ▼
+                    ┌──────────────────────┐
+                    │   Node.js + Express  │
+                    │      REST API        │
+                    └──────────┬───────────┘
+                               │
+                 ┌─────────────┼─────────────┐
+                 │             │             │
+                 ▼             ▼             ▼
+          ┌────────────┐ ┌───────────┐ ┌────────────┐
+          │ PostgreSQL │ │ Message   │ │  Razorpay  │
+          │   / Neon   │ │  Central  │ │  Payments  │
+          └────────────┘ └───────────┘ └────────────┘
