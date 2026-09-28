@@ -711,9 +711,13 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
       return;
     }
 
-    const verificationId = otpResponse?.data?.verificationId;
+    const verificationId = otpResponse?.data?.verificationId || (otpResponse as any)?.verificationId;
     if (!verificationId) {
-      console.error('Message Central did not return verificationId for password reset:', otpResponse);
+      console.error('Message Central did not return verificationId for password reset', {
+        responseCode: otpResponse?.responseCode,
+        message: otpResponse?.message,
+        hasVerificationId: Boolean(otpResponse?.data?.verificationId || (otpResponse as any)?.verificationId),
+      });
       res.status(500).json({
         status: 'error',
         message: 'Failed to obtain verification ID from SMS service. Please try again.',
@@ -724,11 +728,14 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes expiration
     const resendAvailableAt = new Date(Date.now() + 60 * 1000); // 60 seconds cooldown
 
+    const userName = user.farmerProfile?.name || user.sellerProfile?.businessName || 'User';
+
     // Store only the Message Central verificationId and reset state in PendingRegistration
     await prisma.pendingRegistration.upsert({
       where: { email },
       update: {
         passwordHash: 'PASSWORD_RESET',
+        name: userName,
         role: user.role,
         phoneNumber: cleanPhoneNumber,
         verificationId,
@@ -739,6 +746,7 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
       create: {
         email,
         passwordHash: 'PASSWORD_RESET',
+        name: userName,
         role: user.role,
         phoneNumber: cleanPhoneNumber,
         verificationId,
