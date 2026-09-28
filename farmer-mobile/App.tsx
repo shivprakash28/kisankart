@@ -1752,7 +1752,7 @@ useEffect(() => {
 
           setIsOtpSent(true);
           setOtpCooldown(60);
-          setAuthError('Verification OTP code sent! Please check the backend console.');
+          setAuthError('Verification OTP sent! Please check your phone for the 6-digit OTP.');
         } else {
           // Verify OTP and Log in
           if (!otpCode) {
@@ -1824,7 +1824,7 @@ useEffect(() => {
       } else {
         setOtpCooldown(60);
         setAuthCodeReset();
-        setAuthError('A new verification OTP has been sent. Check the backend console.');
+        setAuthError('Verification OTP sent! Please check your phone for the 6-digit OTP.');
       }
     } catch (err) {
       console.error('Resend OTP request failed:', err);
@@ -2171,9 +2171,9 @@ useEffect(() => {
                 {authError && (
                   <View style={[
                     styles.errorBox, 
-                    authError.includes('successful') && { borderColor: '#2d6a4f', backgroundColor: '#e9f5ed' }
+                    (authError.includes('successful') || authError.includes('sent')) && { borderColor: '#2d6a4f', backgroundColor: '#e9f5ed' }
                   ]}>
-                    <Text style={[styles.errorText, authError.includes('successful') && { color: '#2d6a4f' }]}>
+                    <Text style={[styles.errorText, (authError.includes('successful') || authError.includes('sent')) && { color: '#2d6a4f' }]}>
                       {authError}
                     </Text>
                   </View>
@@ -2182,7 +2182,7 @@ useEffect(() => {
                 {!isLogin && isOtpSent ? (
                   <>
                     <Text style={{ fontSize: 13, color: '#4b5563', marginBottom: 15, textAlign: 'center', lineHeight: 18 }}>
-                      A 6-digit verification code has been sent to your email. Please enter it below to verify your identity and activate your account.
+                      A 6-digit verification code has been sent via SMS to your mobile phone. Please enter it below to verify your identity and activate your account.
                     </Text>
 
                     <View style={styles.inputGroup}>
