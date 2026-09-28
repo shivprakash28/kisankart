@@ -2,8 +2,6 @@ import axios from 'axios';
 
 const MESSAGE_CENTRAL_BASE_URL = 'https://cpaas.messagecentral.com';
 
-
-
 interface SendOtpResponse {
   responseCode: number;
   message: string;
@@ -72,9 +70,8 @@ export const validateMessageCentralOtp = async (
     throw new Error('Message Central auth token is not configured');
   }
 
-  const response = await axios.post<ValidateOtpResponse>(
-    `${MESSAGE_CENTRAL_BASE_URL}/verification/v3/validateOtp/`,
-    null,
+  const response = await axios.get<ValidateOtpResponse>(
+    `${MESSAGE_CENTRAL_BASE_URL}/verification/v3/validateOtp`,
     {
       params: {
         verificationId,
