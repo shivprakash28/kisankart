@@ -13,7 +13,9 @@ import {
   ActivityIndicator,
   Alert,
   useWindowDimensions,
-  Platform
+  Platform,
+  BackHandler,
+  PanResponder
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Feather } from '@expo/vector-icons';
@@ -1967,6 +1969,186 @@ useEffect(() => {
     fetchProducts();
   };
 
+  // Navigation State Ref to ensure BackHandler always has the latest state without stale closures
+  const navStateRef = useRef({
+    token,
+    userProfile,
+    activeTab,
+    activeScreen,
+    selectedProductId,
+    selectedCatId,
+    searchQuery,
+    selectedOrderDetails,
+    checkoutStep,
+    showFilterPanel,
+    showAddressForm,
+    showUserDropdown,
+    isForgotPassword,
+    forgotStep,
+    selectedBrand,
+    minPrice,
+    maxPrice,
+    selectedDiscountFilter,
+    selectedAvailability,
+  });
+
+  useEffect(() => {
+    navStateRef.current = {
+      token,
+      userProfile,
+      activeTab,
+      activeScreen,
+      selectedProductId,
+      selectedCatId,
+      searchQuery,
+      selectedOrderDetails,
+      checkoutStep,
+      showFilterPanel,
+      showAddressForm,
+      showUserDropdown,
+      isForgotPassword,
+      forgotStep,
+      selectedBrand,
+      minPrice,
+      maxPrice,
+      selectedDiscountFilter,
+      selectedAvailability,
+    };
+  });
+
+  // Track tab navigation history stack so back button can step back through previously visited tabs
+  const tabHistoryRef = useRef<Array<'home' | 'wishlist' | 'cart' | 'orders' | 'profile'>>(['home']);
+
+  useEffect(() => {
+    const history = tabHistoryRef.current;
+    if (history[history.length - 1] !== activeTab) {
+      history.push(activeTab);
+    }
+  }, [activeTab]);
+
+  // Android Hardware Back Button navigation listener
+  useEffect(() => {
+    const onHardwareBackPress = () => {
+      const state = navStateRef.current;
+
+      // 1. Overlay dropdowns and modals: dismiss them first
+      if (state.showUserDropdown) {
+        setShowUserDropdown(false);
+        return true;
+      }
+      if (state.showFilterPanel) {
+        setShowFilterPanel(false);
+        return true;
+      }
+      if (state.showAddressForm) {
+        setShowAddressForm(false);
+        return true;
+      }
+
+      // 2. Unauthenticated flows (Forgot Password steps)
+      if (!state.token || !state.userProfile) {
+        if (state.isForgotPassword) {
+          if (state.forgotStep === 'reset') {
+            setForgotStep('request');
+            setAuthError(null);
+            return true;
+          }
+          if (state.forgotStep === 'request') {
+            setIsForgotPassword(false);
+            setAuthError(null);
+            return true;
+          }
+        }
+        // At login/register root: let Android exit/minimize
+        return false;
+      }
+
+      // 3. Authenticated Deep Screens
+      // Dedicated Product Details Screen -> return to previous Product Listing / screen
+      if (state.activeScreen === 'details') {
+        handleBackToHome();
+        return true;
+      }
+
+      // Checkout flow
+      if (state.activeScreen === 'checkout') {
+        if (state.checkoutStep === 'payment') {
+          setCheckoutStep('address');
+          return true;
+        }
+        setActiveScreen('list');
+        return true;
+      }
+
+      // Order confirmation screen
+      if (state.activeScreen === 'confirmation') {
+        setActiveScreen('list');
+        return true;
+      }
+
+      // Order Details screen (in Orders tab)
+      if (state.activeTab === 'orders' && state.selectedOrderDetails) {
+        setSelectedOrderDetails(null);
+        return true;
+      }
+
+      // 4. Product Listing on Home tab: step back through active search/category/filters
+      if (state.activeTab === 'home' && state.activeScreen === 'list') {
+        if (state.searchQuery && state.searchQuery.trim() !== '') {
+          setSearchQuery('');
+          return true;
+        }
+
+        if (state.selectedCatId !== null) {
+          setSelectedCatId(null);
+          return true;
+        }
+
+        if (
+          state.selectedBrand !== '' ||
+          state.minPrice !== '' ||
+          state.maxPrice !== '' ||
+          state.selectedDiscountFilter !== 'all' ||
+          state.selectedAvailability !== 'all'
+        ) {
+          clearFilters();
+          return true;
+        }
+
+        // At clean Home screen root: genuinely no previous navigation screen
+        return false;
+      }
+
+      // 5. Other tabs ('wishlist', 'cart', 'orders', 'profile') on list screen
+      if (state.activeScreen === 'list') {
+        const history = tabHistoryRef.current;
+        while (history.length > 0 && history[history.length - 1] === state.activeTab) {
+          history.pop();
+        }
+        if (history.length > 0) {
+          const prevTab = history.pop()!;
+          setActiveTab(prevTab);
+          return true;
+        } else if (state.activeTab !== 'home') {
+          setActiveTab('home');
+          return true;
+        }
+      }
+
+      // Genuinely no previous navigation screen: retain normal Android app exit behavior
+      return false;
+    };
+
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      onHardwareBackPress
+    );
+
+    return () => {
+      subscription.remove();
+    };
+  }, []);
+
   const getStatusStep = (status: string) => {
     const steps = ['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'];
     return steps.indexOf(status.toUpperCase());
@@ -3163,10 +3345,6 @@ const popularProducts = products
             ) : (
               // Dedicated Product Details Screen
               <View style={{ flex: 1 }}>
-                <TouchableOpacity style={styles.backButton} onPress={handleBackToHome}>
-                  <Text style={styles.backButtonText}>&larr; Back to Home</Text>
-                </TouchableOpacity>
-
                 {loadingDetails || !selectedProductDetails ? (
                   <ActivityIndicator size="large" color="#2d6a4f" style={{ marginTop: 50 }} />
                 ) : (
@@ -3204,9 +3382,38 @@ const popularProducts = products
                             setSelectedDetailImage(imgUrl);
                           };
 
+                          const detailPanResponder = PanResponder.create({
+                            onStartShouldSetPanResponder: () => false,
+                            onStartShouldSetPanResponderCapture: () => false,
+                            onMoveShouldSetPanResponder: (_evt, gestureState) => {
+                              if (totalDetailImages <= 1) return false;
+                              const isHorizontal = Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5;
+                              const isSignificant = Math.abs(gestureState.dx) > 15;
+                              return isHorizontal && isSignificant;
+                            },
+                            onMoveShouldSetPanResponderCapture: (_evt, gestureState) => {
+                              if (totalDetailImages <= 1) return false;
+                              const isHorizontal = Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5;
+                              const isSignificant = Math.abs(gestureState.dx) > 15;
+                              return isHorizontal && isSignificant;
+                            },
+                            onPanResponderTerminationRequest: () => false,
+                            onPanResponderRelease: (_evt, gestureState) => {
+                              const SWIPE_THRESHOLD = 35;
+                              if (gestureState.dx < -SWIPE_THRESHOLD) {
+                                // Swiped LEFT -> NEXT image
+                                handleNextDetailImage();
+                              } else if (gestureState.dx > SWIPE_THRESHOLD) {
+                                // Swiped RIGHT -> PREVIOUS image
+                                handlePrevDetailImage();
+                              }
+                            },
+                            onPanResponderTerminate: () => {},
+                          });
+
                           return (
                             <>
-                              <View style={styles.detailCarouselContainer}>
+                              <View style={styles.detailCarouselContainer} {...detailPanResponder.panHandlers}>
                                 {totalDetailImages > 0 && !isDetailFailed ? (
                                   <>
                                     <Image 
@@ -3217,30 +3424,6 @@ const popularProducts = products
                                         setFailedImages(prev => ({ ...prev, [selectedProductDetails.id]: true }));
                                       }}
                                     />
-
-                                    {/* Left Navigation Arrow */}
-                                    {totalDetailImages > 1 && (
-                                      <TouchableOpacity 
-                                        style={[styles.carouselArrowBtn, styles.carouselArrowLeft]}
-                                        onPress={handlePrevDetailImage}
-                                        activeOpacity={0.8}
-                                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                      >
-                                        <Feather name="chevron-left" size={22} color="#1b4332" />
-                                      </TouchableOpacity>
-                                    )}
-
-                                    {/* Right Navigation Arrow */}
-                                    {totalDetailImages > 1 && (
-                                      <TouchableOpacity 
-                                        style={[styles.carouselArrowBtn, styles.carouselArrowRight]}
-                                        onPress={handleNextDetailImage}
-                                        activeOpacity={0.8}
-                                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                      >
-                                        <Feather name="chevron-right" size={22} color="#1b4332" />
-                                      </TouchableOpacity>
-                                    )}
 
                                     {/* Image Counter (bottom-center) */}
                                     {totalDetailImages > 1 && (
