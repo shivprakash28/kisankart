@@ -134,37 +134,37 @@ async function main() {
     {
       name: 'Seeds',
       description: 'High-yield hybrid and organic seeds for crops, fruits, and vegetables',
-      subs: ['Wheat Seeds', 'Rice/Paddy Seeds', 'Tomato Seeds', 'Maize Seeds', 'Vegetable Seeds'],
+      subs: ['Wheat Seeds', 'Rice/Paddy Seeds', 'Tomato Seeds', 'Maize Seeds', 'Vegetable Seeds','Other'],
     },
     {
       name: 'Fertilizers',
       description: 'Organic, chemical, and bio-fertilizers to enrich soil health',
-      subs: ['Urea & DAP', 'NPK', 'Vermicompost', 'Organic Compost'],
+      subs: ['Urea & DAP', 'NPK', 'Vermicompost', 'Organic Compost', 'Other'],
     },
     {
       name: 'Pesticides and Crop Protection',
       description: 'Fungicides, herbicides, and insecticides for plant health',
-      subs: ['Insecticides', 'Fungicides', 'Herbicides', 'Neem Bio-Pesticides'],
+      subs: ['Insecticides', 'Fungicides', 'Herbicides', 'Neem Bio-Pesticides', 'Other'],
     },
     {
       name: 'Farming Tools',
       description: 'Manual hand tools, sprayers, and essential equipment',
-      subs: ['Hand Tools', 'Hand Sprayers', 'Manual Seeders'],
+      subs: ['Hand Tools', 'Hand Sprayers', 'Manual Seeders', 'Other'],
     },
     {
       name: 'Agricultural Machinery',
       description: 'Threshers, tillers, cultivators, and tractor attachments',
-      subs: ['Power Tillers', 'Cultivators', 'Rotavators'],
+      subs: ['Power Tillers', 'Cultivators', 'Rotavators','Other'],
     },
     {
       name: 'Irrigation Equipment',
       description: 'Drip systems, sprinklers, pipes, and pumps',
-      subs: ['Drip Irrigation Kits', 'Sprinklers', 'Water Pumps', 'Pipes & Fittings'],
+      subs: ['Drip Irrigation Kits', 'Sprinklers', 'Water Pumps', 'Pipes & Fittings', 'Other'],
     },
     {
       name: 'Crop Protection Materials',
       description: 'Mulching sheets, shade nets, and greenhouse supplies',
-      subs: ['Mulching Sheets', 'Shade Nets'],
+      subs: ['Mulching Sheets', 'Shade Nets', 'Other'],
     },
   ];
 
