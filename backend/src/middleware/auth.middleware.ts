@@ -22,7 +22,11 @@ export const authenticate = (req: Request, res: Response, next: NextFunction): v
   const token = authHeader.split(' ')[1];
 
   try {
-    const secret = process.env.JWT_SECRET || 'dev-jwt-secret-kisankart-12345';
+    const secret = process.env.JWT_SECRET;
+
+if (!secret) {
+  throw new Error('JWT_SECRET is not configured');
+}
     const decoded = jwt.verify(token, secret) as JwtPayload;
 
     req.user = {

@@ -10,7 +10,11 @@ import {
   validateMessageCentralOtp,
 } from '../services/message-central.service';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-jwt-secret-kisankart-12345';
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (!JWT_SECRET) {
+  throw new Error('JWT_SECRET is not configured');
+}
 
 
 
