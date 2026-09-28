@@ -4,18 +4,13 @@ import jwt from 'jsonwebtoken';
 import { Role } from '@prisma/client';
 import prisma from '../config/db';
 import { loginSchema, registerSchema, forgotPasswordSchema, resetPasswordSchema } from '../validators/auth.validator';
+import axios from 'axios';
+import {
+  sendMessageCentralOtp,
+  validateMessageCentralOtp,
+} from '../services/message-central.service';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-jwt-secret-kisankart-12345';
-
-interface OtpInfo {
-  otp: string;
-  expiresAt: Date;
-  attempts: number;
-  cooldownUntil: Date;
-  userData: any;
-}
-
-const otpStore: Record<string, OtpInfo> = {};
 
 interface PasswordResetInfo {
   token: string;
@@ -48,7 +43,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 
     const { email, password, role, name, businessName, phoneNumber, address } = parsed.data;
 
-    // 2. Check for duplicate email
+    // 2. Check for duplicate email in User table
     const existingUser = await prisma.user.findUnique({
       where: { email },
     });
@@ -61,10 +56,13 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // 3. Check cooldown rate limiting
-    const existingOtp = otpStore[email];
-    if (existingOtp && new Date() < existingOtp.cooldownUntil) {
-      const waitSec = Math.ceil((existingOtp.cooldownUntil.getTime() - new Date().getTime()) / 1000);
+    // 3. Check cooldown rate limiting on existing pending registration
+    const existingPending = await prisma.pendingRegistration.findUnique({
+      where: { email },
+    });
+
+    if (existingPending && new Date() < existingPending.resendAvailableAt) {
+      const waitSec = Math.ceil((existingPending.resendAvailableAt.getTime() - Date.now()) / 1000);
       res.status(429).json({
         status: 'error',
         message: `Please wait ${waitSec} seconds before requesting another OTP`,
@@ -72,38 +70,79 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // 4. Generate 6-digit secure OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // Expires in 5 minutes
-    const cooldownUntil = new Date(Date.now() + 60 * 1000); // 60 seconds resend cooldown
+    // 4. Hash password with bcrypt
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(password, salt);
 
-    // Store in-memory
-    otpStore[email] = {
-      otp,
-      expiresAt,
-      attempts: 0,
-      cooldownUntil,
-      userData: parsed.data,
-    };
+    // 5. Send real SMS OTP via Message Central
+    const cleanPhoneNumber = phoneNumber.replace(/\D/g, '').slice(-10);
+    let otpResponse;
+    try {
+      otpResponse = await sendMessageCentralOtp(cleanPhoneNumber);
+    } catch (smsError: any) {
+      console.error('Registration OTP Send Error:', smsError.response?.data || smsError.message || smsError);
+      res.status(500).json({
+        status: 'error',
+        message: 'Failed to send verification SMS. Please check your mobile number and try again.',
+      });
+      return;
+    }
 
-    console.log("========================================");
-    console.log(`[DEV ONLY] Verification OTP for user ${email} is: ${otp}`);
-    console.log("========================================");
+    const verificationId = otpResponse?.data?.verificationId;
+    if (!verificationId) {
+      console.error('Message Central did not return verificationId:', otpResponse);
+      res.status(500).json({
+        status: 'error',
+        message: 'Failed to obtain verification ID from SMS service. Please try again.',
+      });
+      return;
+    }
+
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+    const resendAvailableAt = new Date(Date.now() + 60 * 1000); // 60 seconds cooldown
+
+    // 6. Upsert pending registration record
+    await prisma.pendingRegistration.upsert({
+      where: { email },
+      update: {
+        passwordHash,
+        role,
+        name: name ?? null,
+        businessName: businessName ?? null,
+        phoneNumber: cleanPhoneNumber,
+        address: address ?? null,
+        verificationId,
+        expiresAt,
+        attempts: 0,
+        resendAvailableAt,
+      },
+      create: {
+        email,
+        passwordHash,
+        role,
+        name: name ?? null,
+        businessName: businessName ?? null,
+        phoneNumber: cleanPhoneNumber,
+        address: address ?? null,
+        verificationId,
+        expiresAt,
+        attempts: 0,
+        resendAvailableAt,
+      },
+    });
 
     res.status(200).json({
       status: 'success',
       message: 'OTP sent successfully. Please verify your identity.',
-      devOtp: otp,
       data: {
         email,
-        devOtp: otp,
       },
     });
   } catch (error: any) {
-    console.error('Registration OTP Send Error:', error);
+    console.error('Registration Error:', error.message || error);
     res.status(500).json({
       status: 'error',
-      message: 'Failed to send verification OTP due to server error',
+      message: 'Failed to process registration due to server error',
     });
   }
 };
@@ -251,8 +290,11 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const otpData = otpStore[email];
-    if (!otpData) {
+    const pending = await prisma.pendingRegistration.findUnique({
+      where: { email },
+    });
+
+    if (!pending) {
       res.status(400).json({
         status: 'error',
         message: 'No verification request found for this email',
@@ -261,8 +303,8 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
     }
 
     // Check expiry
-    if (new Date() > otpData.expiresAt) {
-      delete otpStore[email];
+    if (new Date() > pending.expiresAt) {
+      await prisma.pendingRegistration.delete({ where: { email } }).catch(() => {});
       res.status(400).json({
         status: 'error',
         message: 'OTP has expired. Please register again.',
@@ -271,8 +313,8 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
     }
 
     // Check attempts limit
-    if (otpData.attempts >= 3) {
-      delete otpStore[email];
+    if (pending.attempts >= 3) {
+      await prisma.pendingRegistration.delete({ where: { email } }).catch(() => {});
       res.status(400).json({
         status: 'error',
         message: 'Too many failed verification attempts. Please register again.',
@@ -280,59 +322,111 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Verify code
-    if (otpData.otp !== code) {
-      otpData.attempts += 1;
+    // Validate OTP with Message Central
+    let validateResult: any;
+    try {
+      validateResult = await validateMessageCentralOtp(pending.verificationId, code.toString().trim());
+    } catch (err: any) {
+      if (err.response?.data) {
+        validateResult = err.response.data;
+      } else {
+        console.error('Validate OTP Service Error:', err.message || err);
+        res.status(500).json({
+          status: 'error',
+          message: 'Verification service error. Please try again.',
+        });
+        return;
+      }
+    }
+
+    const responseCode = validateResult?.responseCode;
+    const verificationStatus = validateResult?.data?.verificationStatus || '';
+    const rawMsg = `${validateResult?.message || ''} ${validateResult?.data?.errorMessage || ''}`.toUpperCase();
+
+    const isExpired =
+      responseCode === 705 ||
+      verificationStatus === 'VERIFICATION_EXPIRED' ||
+      rawMsg.includes('EXPIRED');
+
+    if (isExpired) {
+      await prisma.pendingRegistration.delete({ where: { email } }).catch(() => {});
       res.status(400).json({
         status: 'error',
-        message: `Invalid OTP code. ${3 - otpData.attempts} attempts remaining.`,
+        message: 'OTP has expired. Please register again.',
       });
       return;
     }
 
-    // Successful Verification - Create User & Profile
-    const { password, role, name, businessName, phoneNumber, address } = otpData.userData;
+    const isSuccess =
+      verificationStatus === 'VERIFICATION_COMPLETED' ||
+      (responseCode === 200 &&
+       verificationStatus !== 'VERIFICATION_FAILED' &&
+       !rawMsg.includes('FAIL') &&
+       !rawMsg.includes('WRONG') &&
+       !rawMsg.includes('INVALID'));
 
-    // Hash password
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
+    if (!isSuccess) {
+      const newAttempts = pending.attempts + 1;
+      if (newAttempts >= 3) {
+        await prisma.pendingRegistration.delete({ where: { email } }).catch(() => {});
+        res.status(400).json({
+          status: 'error',
+          message: 'Too many failed verification attempts. Please register again.',
+        });
+        return;
+      }
 
+      await prisma.pendingRegistration.update({
+        where: { email },
+        data: { attempts: newAttempts },
+      });
+
+      res.status(400).json({
+        status: 'error',
+        message: `Invalid OTP code. ${3 - newAttempts} attempts remaining.`,
+      });
+      return;
+    }
+
+    // Successful Verification - Create User & Profile in Transaction
     const newUser = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
-          email,
-          password: hashedPassword,
-          role,
+          email: pending.email,
+          password: pending.passwordHash,
+          role: pending.role,
           isActive: true,
         },
       });
 
-      if (role === Role.FARMER) {
+      if (pending.role === Role.FARMER) {
         await tx.farmerProfile.create({
           data: {
             userId: user.id,
-            name: name!,
-            phoneNumber,
+            name: pending.name || 'Farmer',
+            phoneNumber: pending.phoneNumber,
           },
         });
         await tx.cart.create({ data: { userId: user.id } });
         await tx.wishlist.create({ data: { userId: user.id } });
-      } else if (role === Role.SELLER) {
+      } else if (pending.role === Role.SELLER) {
         await tx.sellerProfile.create({
           data: {
             userId: user.id,
-            businessName: businessName!,
-            phoneNumber,
-            address: address!,
+            businessName: pending.businessName || 'Seller Business',
+            phoneNumber: pending.phoneNumber,
+            address: pending.address || '',
           },
         });
       }
 
+      // Delete the pending registration within the transaction
+      await tx.pendingRegistration.delete({
+        where: { email: pending.email },
+      });
+
       return user;
     });
-
-    // Clean up OTP store
-    delete otpStore[email];
 
     // Generate JWT token
     const token = jwt.sign(
@@ -351,7 +445,7 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
       include: {
         farmerProfile: true,
         sellerProfile: true,
-      }
+      },
     });
 
     res.status(200).json({
@@ -369,7 +463,7 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
       },
     });
   } catch (error: any) {
-    console.error('Verify OTP Error:', error);
+    console.error('Verify OTP Error:', error.message || error);
     res.status(500).json({
       status: 'error',
       message: 'Failed to verify OTP due to server error',
@@ -388,8 +482,11 @@ export const resendOtp = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const otpData = otpStore[email];
-    if (!otpData) {
+    const pending = await prisma.pendingRegistration.findUnique({
+      where: { email },
+    });
+
+    if (!pending) {
       res.status(400).json({
         status: 'error',
         message: 'No registration session found for this email. Please sign up first.',
@@ -398,8 +495,8 @@ export const resendOtp = async (req: Request, res: Response): Promise<void> => {
     }
 
     // Check cooldown
-    if (new Date() < otpData.cooldownUntil) {
-      const waitSec = Math.ceil((otpData.cooldownUntil.getTime() - new Date().getTime()) / 1000);
+    if (new Date() < pending.resendAvailableAt) {
+      const waitSec = Math.ceil((pending.resendAvailableAt.getTime() - Date.now()) / 1000);
       res.status(429).json({
         status: 'error',
         message: `Please wait ${waitSec} seconds before requesting another OTP`,
@@ -407,28 +504,52 @@ export const resendOtp = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Generate new OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    otpData.otp = otp;
-    otpData.expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-    otpData.cooldownUntil = new Date(Date.now() + 60 * 1000);
-    otpData.attempts = 0; // Reset attempts
+    // Call Message Central to send a new OTP
+    const cleanPhoneNumber = pending.phoneNumber.replace(/\D/g, '').slice(-10);
+    let otpResponse;
+    try {
+      otpResponse = await sendMessageCentralOtp(cleanPhoneNumber);
+    } catch (smsError: any) {
+      console.error('Resend OTP SMS Error:', smsError.response?.data || smsError.message || smsError);
+      res.status(500).json({
+        status: 'error',
+        message: 'Failed to resend verification SMS. Please try again.',
+      });
+      return;
+    }
 
-    console.log("========================================");
-    console.log(`[DEV ONLY] Resent Verification OTP for user ${email} is: ${otp}`);
-    console.log("========================================");
+    const verificationId = otpResponse?.data?.verificationId;
+    if (!verificationId) {
+      console.error('Message Central did not return verificationId on resend:', otpResponse);
+      res.status(500).json({
+        status: 'error',
+        message: 'Failed to obtain verification ID from SMS service. Please try again.',
+      });
+      return;
+    }
+
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+    const resendAvailableAt = new Date(Date.now() + 60 * 1000); // 60 seconds cooldown
+
+    await prisma.pendingRegistration.update({
+      where: { email },
+      data: {
+        verificationId,
+        expiresAt,
+        resendAvailableAt,
+        attempts: 0,
+      },
+    });
 
     res.status(200).json({
       status: 'success',
       message: 'OTP resent successfully',
-      devOtp: otp,
       data: {
         email,
-        devOtp: otp,
-      }
+      },
     });
   } catch (error: any) {
-    console.error('Resend OTP Error:', error);
+    console.error('Resend OTP Error:', error.message || error);
     res.status(500).json({
       status: 'error',
       message: 'Failed to resend OTP due to server error',

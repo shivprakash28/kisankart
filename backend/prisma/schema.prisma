@@ -309,3 +309,21 @@ enum NotificationType {
   SYSTEM
   PROMOTIONAL
 }
+
+model PendingRegistration {
+  id                Int      @id @default(autoincrement())
+  email             String   @unique
+  passwordHash      String
+  role              Role     @default(FARMER)
+  name              String?
+  businessName      String?
+  phoneNumber       String
+  address           String?
+  verificationId    String
+  expiresAt         DateTime
+  attempts          Int      @default(0)
+  resendAvailableAt DateTime
+  createdAt         DateTime @default(now())
+
+  @@index([verificationId])
+}
