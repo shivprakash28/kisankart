@@ -1878,7 +1878,7 @@ useEffect(() => {
       setForgotVerificationId(json.data?.verificationId || json.verificationId || null);
       setForgotCooldown(60);
       setForgotStep('reset');
-      setAuthError(json.message || 'Verification code sent to your registered mobile number!');
+      setAuthError('OTP sent! Please check your registered mobile number.');
     } catch (err) {
       console.error('Forgot password error:', err);
       setAuthError('Connection error: Could not reach backend server.');
@@ -2017,7 +2017,7 @@ useEffect(() => {
                 <Text style={styles.authSectionHeader}>Reset Your Password</Text>
                 <Text style={{ fontSize: 13, color: '#4b5563', marginBottom: 16, textAlign: 'center', lineHeight: 18 }}>
                   {forgotStep === 'request' && 'Enter your registered email address to receive a secure SMS verification code.'}
-                  {forgotStep === 'reset' && 'Enter the 6-digit SMS code sent to your registered mobile along with your new password.'}
+                  {forgotStep === 'reset' && 'Enter the 6-digit OTP sent to your registered mobile number and create a new password.'}
                   {forgotStep === 'success' && 'Your password has been successfully reset!'}
                 </Text>
 
@@ -2068,7 +2068,7 @@ useEffect(() => {
                   <>
 
                     <View style={styles.inputGroup}>
-                      <Text style={styles.inputLabel}>6-Digit Reset Code</Text>
+                      <Text style={styles.inputLabel}>6-Digit Reset OTP</Text>
                       <TextInput
                         style={styles.input}
                         placeholder="e.g. 123456"
