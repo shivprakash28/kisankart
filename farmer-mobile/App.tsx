@@ -472,8 +472,43 @@ export default function App() {
   // Slider State
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [isSliderPaused, setIsSliderPaused] = useState(false);
-  const touchStartX = useRef<number | null>(null);
-  const touchStartY = useRef<number | null>(null);
+
+  // Reliable horizontal swipe PanResponder for Android homepage hero banner
+  const heroPanResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onStartShouldSetPanResponderCapture: () => false,
+    onMoveShouldSetPanResponder: (_evt, gestureState) => {
+      const isHorizontal = Math.abs(gestureState.dx) > Math.abs(gestureState.dy);
+      const isSignificant = Math.abs(gestureState.dx) > 15;
+      return isHorizontal && isSignificant;
+    },
+    onMoveShouldSetPanResponderCapture: (_evt, gestureState) => {
+      const isHorizontal = Math.abs(gestureState.dx) > Math.abs(gestureState.dy);
+      const isSignificant = Math.abs(gestureState.dx) > 15;
+      return isHorizontal && isSignificant;
+    },
+    onPanResponderGrant: () => {
+      setIsSliderPaused(true);
+    },
+    onPanResponderMove: () => {
+      // Keep tracking movement during active swipe gesture
+    },
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderRelease: (_evt, gestureState) => {
+      setIsSliderPaused(false);
+      const SWIPE_THRESHOLD = 25; // Reliable 20-30px threshold for Android
+      if (gestureState.dx < -SWIPE_THRESHOLD) {
+        // Swiped LEFT -> next slide
+        setActiveSlideIndex(prev => (prev + 1) % HERO_SLIDES.length);
+      } else if (gestureState.dx > SWIPE_THRESHOLD) {
+        // Swiped RIGHT -> previous slide
+        setActiveSlideIndex(prev => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
+      }
+    },
+    onPanResponderTerminate: () => {
+      setIsSliderPaused(false);
+    },
+  }), []);
 
   // Forgot Password State
   const [isForgotPassword, setIsForgotPassword] = useState(false);
@@ -2904,28 +2939,7 @@ const popularProducts = products
                     onMouseEnter: () => setIsSliderPaused(true),
                     onMouseLeave: () => setIsSliderPaused(false),
                   } : {})}
-                  onTouchStart={(e) => {
-                    setIsSliderPaused(true);
-                    touchStartX.current = e.nativeEvent.pageX;
-                    touchStartY.current = e.nativeEvent.pageY;
-                  }}
-                  onTouchEnd={(e) => {
-                    setIsSliderPaused(false);
-                    if (touchStartX.current !== null && touchStartY.current !== null) {
-                      const diffX = e.nativeEvent.pageX - touchStartX.current;
-                      const diffY = e.nativeEvent.pageY - touchStartY.current;
-                      // Detect deliberate horizontal swipe
-                      if (Math.abs(diffX) > 40 && Math.abs(diffX) > Math.abs(diffY)) {
-                        if (diffX < 0) {
-                          setActiveSlideIndex(prev => (prev + 1) % HERO_SLIDES.length);
-                        } else {
-                          setActiveSlideIndex(prev => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
-                        }
-                      }
-                    }
-                    touchStartX.current = null;
-                    touchStartY.current = null;
-                  }}
+                  {...heroPanResponder.panHandlers}
                 >
                   {/* Current Active Slide */}
                   <View style={styles.sliderSlide}>
@@ -3251,37 +3265,70 @@ const popularProducts = products
                             </View>
                           </View>
 
-                          <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10, width: '100%' }}>
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.filterSubLabel}>Sort By</Text>
-                              <View style={styles.selectWrapper}>
-                                <select 
-                                  value={selectedSort} 
-                                  onChange={(e) => setSelectedSort(e.target.value)}
-                                  style={styles.webSelect}
-                                >
-                                  <option value="relevance">Relevance</option>
-                                  <option value="price_low">Price: Low to High</option>
-                                  <option value="price_high">Price: High to Low</option>
-                                  <option value="newest">Newest</option>
-                                  <option value="discount">Discount</option>
-                                </select>
-                              </View>
+                          <View style={{ marginBottom: 12 }}>
+                            <Text style={styles.filterSubLabel}>Sort By</Text>
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                              {[
+                                { label: 'Relevance', value: 'relevance' },
+                                { label: 'Price: Low to High', value: 'price_low' },
+                                { label: 'Price: High to Low', value: 'price_high' },
+                                { label: 'Newest', value: 'newest' },
+                                { label: 'Discount', value: 'discount' },
+                              ].map(opt => {
+                                const isSelected = selectedSort === opt.value;
+                                return (
+                                  <TouchableOpacity
+                                    key={opt.value}
+                                    style={[
+                                      styles.smallFilterBtn,
+                                      { flex: undefined, paddingHorizontal: 10, paddingVertical: 6 },
+                                      isSelected && styles.smallFilterBtnActive
+                                    ]}
+                                    onPress={() => setSelectedSort(opt.value)}
+                                    activeOpacity={0.7}
+                                  >
+                                    <Text style={[
+                                      styles.smallFilterBtnText,
+                                      isSelected && styles.smallFilterBtnTextActive
+                                    ]}>
+                                      {opt.label}
+                                    </Text>
+                                  </TouchableOpacity>
+                                );
+                              })}
                             </View>
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.filterSubLabel}>Discount</Text>
-                              <View style={styles.selectWrapper}>
-                                <select 
-                                  value={selectedDiscountFilter} 
-                                  onChange={(e) => setSelectedDiscountFilter(e.target.value)}
-                                  style={styles.webSelect}
-                                >
-                                  <option value="all">All</option>
-                                  <option value="10">10%+</option>
-                                  <option value="20">20%+</option>
-                                  <option value="30">30%+</option>
-                                </select>
-                              </View>
+                          </View>
+
+                          <View style={{ marginBottom: 12 }}>
+                            <Text style={styles.filterSubLabel}>Discount</Text>
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                              {[
+                                { label: 'All', value: 'all' },
+                                { label: '10%+', value: '10' },
+                                { label: '20%+', value: '20' },
+                                { label: '30%+', value: '30' },
+                              ].map(opt => {
+                                const isSelected = selectedDiscountFilter === opt.value;
+                                return (
+                                  <TouchableOpacity
+                                    key={opt.value}
+                                    style={[
+                                      styles.smallFilterBtn,
+                                      { flex: undefined, paddingHorizontal: 12, paddingVertical: 6 },
+                                      isSelected && styles.smallFilterBtnActive
+                                    ]}
+                                    onPress={() => setSelectedDiscountFilter(opt.value)}
+                                    activeOpacity={0.7}
+                                  >
+                                    <Text style={[
+                                      styles.smallFilterBtnText,
+                                      isSelected && styles.smallFilterBtnTextActive
+                                    ]}>
+                                      {opt.label}
+                                    </Text>
+                                  </TouchableOpacity>
+                                );
+                              })}
                             </View>
                           </View>
 

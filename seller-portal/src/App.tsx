@@ -497,7 +497,7 @@ function App() {
       const endpoint = isLogin ? '/auth/login' : '/auth/register';
       const body = isLogin 
         ? { email, password }
-        : { email, password, role: 'SELLER', businessName, phoneNumber, address };
+        : { email, password, role: 'SELLER', name: businessName, businessName, phoneNumber, address };
 
       const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         method: 'POST',

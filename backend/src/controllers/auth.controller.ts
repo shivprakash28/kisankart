@@ -97,13 +97,15 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
     const resendAvailableAt = new Date(Date.now() + 60 * 1000); // 60 seconds cooldown
 
+    const registrationName = name || businessName || (role === Role.SELLER ? 'Seller' : 'Farmer');
+
     // 6. Upsert pending registration record
     await prisma.pendingRegistration.upsert({
       where: { email },
       update: {
         passwordHash,
         role,
-        name: name ?? null,
+        name: registrationName,
         businessName: businessName ?? null,
         phoneNumber: cleanPhoneNumber,
         address: address ?? null,
@@ -116,7 +118,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         email,
         passwordHash,
         role,
-        name: name ?? null,
+        name: registrationName,
         businessName: businessName ?? null,
         phoneNumber: cleanPhoneNumber,
         address: address ?? null,
