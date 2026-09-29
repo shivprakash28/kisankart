@@ -1,31 +1,31 @@
 import { Request, Response } from 'express';
 import prisma from '../config/db';
 import { OrderStatus, ProductStatus, Role, VerificationStatus } from '@prisma/client';
-import fs from 'fs';
-import path from 'path';
+import cloudinary from '../config/cloudinary';
 
 // Helper to save base64 image
-const saveBase64Image = (base64String: string): string => {
-  const matches = base64String.match(/^data:image\/([a-zA-Z0-9]+);base64,(.+)$/);
+// Helper to upload base64 image to Cloudinary
+const saveBase64Image = async (base64String: string): Promise<string> => {
+  const matches = base64String.match(
+    /^data:image\/([a-zA-Z0-9]+);base64,(.+)$/
+  );
+
   if (!matches || matches.length !== 3) {
     throw new Error('Invalid base64 image format');
   }
 
   const ext = matches[1];
   const data = matches[2];
-  const buffer = Buffer.from(data, 'base64');
 
-  // Ensure uploads directory exists
-  const uploadDir = path.join(__dirname, '../../../uploads');
-  if (!fs.existsSync(uploadDir)) {
-    fs.mkdirSync(uploadDir, { recursive: true });
-  }
+  const result = await cloudinary.uploader.upload(
+    `data:image/${ext};base64,${data}`,
+    {
+      folder: 'kisankart/products',
+      resource_type: 'image',
+    }
+  );
 
-  const filename = `product_${Date.now()}_${Math.round(Math.random() * 100000)}.${ext}`;
-  const filepath = path.join(uploadDir, filename);
-  fs.writeFileSync(filepath, buffer);
-
-  return `/uploads/${filename}`;
+  return result.secure_url;
 };
 
 // ==========================================
@@ -745,7 +745,7 @@ export const createSellerProduct = async (req: Request, res: Response): Promise<
       for (const imgObj of images) {
         if (imgObj.data) {
           try {
-            const imageUrl = saveBase64Image(imgObj.data);
+            const imageUrl = await saveBase64Image(imgObj.data);
             savedImages.push({ imageUrl, isPrimary: !!imgObj.isPrimary });
           } catch (imgErr: any) {
             res.status(400).json({ status: 'error', message: imgErr.message || 'Failed to parse base64 image' });
@@ -760,7 +760,7 @@ export const createSellerProduct = async (req: Request, res: Response): Promise<
     } else if (image) {
       // Fallback legacy support
       try {
-        const imageUrl = saveBase64Image(image);
+        const imageUrl = await saveBase64Image(image);
         savedImages.push({ imageUrl, isPrimary: true });
       } catch (imgErr: any) {
         res.status(400).json({ status: 'error', message: imgErr.message || 'Failed to parse base64 image' });
@@ -925,7 +925,7 @@ export const updateSellerProduct = async (req: Request, res: Response): Promise<
         if (imgObj.data) {
           // New image upload base64
           try {
-            const imageUrl = saveBase64Image(imgObj.data);
+            const imageUrl = await saveBase64Image(imgObj.data);
             imagesToKeepOrAdd.push({ imageUrl, isPrimary: !!imgObj.isPrimary });
           } catch (imgErr: any) {
             res.status(400).json({ status: 'error', message: imgErr.message || 'Failed to parse base64 image' });
@@ -943,7 +943,7 @@ export const updateSellerProduct = async (req: Request, res: Response): Promise<
     } else if (image) {
       // Legacy single image update fallback
       try {
-        const imageUrl = saveBase64Image(image);
+        const imageUrl = await saveBase64Image(image);
         imagesToKeepOrAdd.push({ imageUrl, isPrimary: true });
       } catch (imgErr: any) {
         res.status(400).json({ status: 'error', message: imgErr.message || 'Failed to parse base64 image' });
